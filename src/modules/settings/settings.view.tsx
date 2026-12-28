@@ -9,6 +9,10 @@ import {
 } from '../agent-runtime/agent-runtime.service.ts';
 import type { LlmProviderId } from '../agent-runtime/agent-runtime.types.ts';
 import {
+  getGoogleMapsByokKey,
+  saveGoogleMapsByokKey,
+} from '../data-connectors/places.service.ts';
+import {
   clearAllPeerConsents,
   listPeerConsents,
   revokePeerConsent,
@@ -35,6 +39,7 @@ export function SettingsView({
   const [provider, setProvider] = useState<LlmProviderId>(initial.provider);
   const [model, setModel] = useState(initial.model);
   const [apiKey, setApiKey] = useState(initial.apiKey);
+  const [mapsKey, setMapsKey] = useState(() => getGoogleMapsByokKey());
   const [showKey, setShowKey] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [peerRecords, setPeerRecords] = useState<PeerConsentRecord[]>(() => listPeerConsents());
@@ -54,14 +59,17 @@ export function SettingsView({
   const handleSave = (event: FormEvent) => {
     event.preventDefault();
     saveRuntimeConfig({ provider, model, apiKey });
+    saveGoogleMapsByokKey(mapsKey);
     setStatusMessage(`Saved runtime configuration for ${descriptor.label} in this browser session.`);
   };
 
   const handleClear = () => {
     clearSessionCredentials();
+    saveGoogleMapsByokKey('');
     setProvider('demo');
     setModel('deterministic-v1');
     setApiKey('');
+    setMapsKey('');
     setStatusMessage('Session BYOK credentials cleared. Reverted to Demo Mode.');
   };
 
@@ -193,6 +201,26 @@ export function SettingsView({
             )}
           </div>
         )}
+
+        <div className="border-t pt-4" style={{ borderColor: 'var(--border-subtle)' }}>
+          <label htmlFor="maps-key-input" className="mb-1.5 block text-sm font-medium">
+            Google Maps / Places JS SDK Key (Optional BYOK — OpenStreetMap + Wikimedia is free by default)
+          </label>
+          <input
+            id="maps-key-input"
+            type="password"
+            value={mapsKey}
+            onChange={(event) => setMapsKey(event.target.value)}
+            placeholder="Optional — leave blank to use free OpenStreetMap + Wikimedia"
+            autoComplete="off"
+            className="min-h-[44px] w-full rounded-xl border px-3 font-mono text-sm"
+            style={{
+              borderColor: 'var(--border-strong)',
+              backgroundColor: 'var(--surface-elevated)',
+              color: 'var(--text-main)',
+            }}
+          />
+        </div>
 
         {statusMessage && (
           <p
