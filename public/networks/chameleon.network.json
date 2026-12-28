@@ -1,0 +1,97 @@
+{
+  "metadata": {
+    "description": "Domain-agnostic multi-agent network for Chameleon Web. Classifies intent and urgency and composes safe, interactive Generative UI blocks in the browser.",
+    "sample_queries": [
+      "Find hotels near the historic center of Ayacucho with a map",
+      "The first floor is flooded and there are loose electrical cables, what should I do?",
+      "Checklist and cost estimate to open a small neighborhood store license"
+    ]
+  },
+  "llm_config": {
+    "model_name": "visitor-selected-or-demo"
+  },
+  "max_steps": 12,
+  "cruse": {
+    "version": 1
+  },
+  "tools": [
+    {
+      "name": "chameleon_orchestrator",
+      "function": {
+        "description": "Public front agent for Chameleon Web. Classifies intent and urgency (neutral, explore, procedure, emergency), delegates retrieval to specialist agents, and returns a validated ChameleonUISchema.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "request": {
+              "type": "string",
+              "description": "Natural-language request from text or voice input."
+            },
+            "input_mode": {
+              "type": "string",
+              "enum": ["text", "voice"],
+              "description": "Originating capture modality."
+            }
+          },
+          "required": ["request"]
+        }
+      },
+      "instructions": "Classify intent and urgency into one of four skins: neutral, explore, procedure, or emergency. Delegate geographic/place lookup to places_agent, actionable workflows to action_agent, and final UI composition to ui_composer_agent. Never emit raw HTML, script tags, or fabricated ratings.",
+      "tools": ["places_agent", "action_agent", "ui_composer_agent"]
+    },
+    {
+      "name": "places_agent",
+      "function": {
+        "description": "Retrieves geographic places, coordinates, photos, and transparent attribution using open providers (OpenStreetMap and Wikimedia Commons) or optional visitor BYOK Google Places.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "Place or venue search query."
+            }
+          },
+          "required": ["query"]
+        }
+      },
+      "instructions": "Always include honest source attribution. Emit null for ratings, review counts, or phone numbers when the underlying open source does not supply them."
+    },
+    {
+      "name": "action_agent",
+      "function": {
+        "description": "Structures actionable checklists, cost estimators, countdown timers, emergency action banners, and exportable summary documents.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "goal": {
+              "type": "string",
+              "description": "Operational or emergency goal described by the visitor."
+            }
+          },
+          "required": ["goal"]
+        }
+      },
+      "instructions": "Prioritize clarity, concise immediate steps, and realistic estimates clearly marked as editable."
+    },
+    {
+      "name": "ui_composer_agent",
+      "function": {
+        "description": "Assembles and validates ChameleonUISchema JSON payloads strictly using the eight canonical typed blocks.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "skin": {
+              "type": "string",
+              "enum": ["neutral", "explore", "procedure", "emergency"]
+            },
+            "blocks": {
+              "type": "array",
+              "description": "Typed UI blocks validated by Zod."
+            }
+          },
+          "required": ["skin", "blocks"]
+        }
+      },
+      "instructions": "Emit only canonical block types (place_grid, interactive_map, emergency_banner, action_checklist, cost_calculator, countdown_timer, download_card, summary_card). Never output HTML or unsafe URL protocols."
+    }
+  ]
+}
