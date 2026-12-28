@@ -4,27 +4,28 @@ import {
   AlertCircle,
   ArrowUp,
   Compass,
+  KeyRound,
   ListChecks,
   Mic,
   MicOff,
   Plus,
   RefreshCw,
   Siren,
+  Sparkles,
 } from 'lucide-react';
 import { ChameleonMascot } from '../../assets/ChameleonMascot.tsx';
 import { isAppError } from '../../core/errors.ts';
-import { initWebMcpSession, subscribeWebMcp } from '../../core/webmcp.service.ts';
-import {
-  getSessionWithTurns,
-  saveTurnToHistory,
-  updateLatestTurnComponentState,
-} from '../history/history.service.ts';
 import {
   getActiveRuntimeConfig,
-  runAgentTurn,
   saveRuntimeConfig,
 } from '../agent-runtime/agent-runtime.service.ts';
-import type { RuntimeTurnResult } from '../agent-runtime/agent-runtime.types.ts';
+import { getSessionWithTurns, saveTurnToHistory } from '../history/history.service.ts';
+import {
+  generateLiveApp,
+  type GenerationPhase,
+  type LiveAppGenerationResult,
+} from '../live-app/live-app.service.ts';
+import { LiveAppCanvasView } from '../live-app/LiveAppCanvas.view.tsx';
 import {
   discoverPeerManifest,
   extractPeerUrlFromPrompt,
@@ -36,7 +37,6 @@ import type {
   PeerDiscoveryResult,
 } from '../peer-network/peer-network.types.ts';
 import type { AdaptiveSkin, MascotState } from '../ui-composer/ui-schema.service.ts';
-import { UiComposerSkeleton, UiComposerView } from '../ui-composer/ui-composer.view.tsx';
 import { PermissionModal } from './PermissionModal.view.tsx';
 import { isSpeechSupported, startVoiceCapture } from './speech.service.ts';
 
@@ -44,7 +44,7 @@ const SAMPLE_PROMPTS = [
   {
     label: 'Explore places',
     icon: Compass,
-    prompt: 'Find hotels near the historic center of Ayacucho',
+    prompt: 'Interactive hotel & restaurant explorer in Ayacucho with shortlist and CSV export',
   },
   {
     label: 'Urgent help',
@@ -54,7 +54,7 @@ const SAMPLE_PROMPTS = [
   {
     label: 'Step-by-step plan',
     icon: ListChecks,
-    prompt: 'Checklist and cost estimate for a neighborhood store license',
+    prompt: 'Interactive checklist and budget calculator for a neighborhood store license',
   },
 ];
 
@@ -66,16 +66,18 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [prompt, setPrompt] = useState('');
   const [inputMode, setInputMode] = useState<'text' | 'voice'>('text');
-  const [isLoading, setIsLoading] = useState(false);
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [phase, setPhase] = useState<GenerationPhase>('analyzing');
+  const [phaseDetail, setPhaseDetail] = useState('');
+  const [streamingHtml, setStreamingHtml] = useState('');
+  const [liveResult, setLiveResult] = useState<LiveAppGenerationResult | null>(null);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [isListening, setIsListening] = useState(false);
   const [voiceModalOpen, setVoiceModalOpen] = useState(false);
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
   const [peerRequest, setPeerRequest] = useState<PeerConsentRequest | null>(null);
   const peerResolverRef = useRef<((res: PeerConsentResolution) => void) | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [result, setResult] = useState<RuntimeTurnResult | null>(null);
-  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
-  const [initialBlockStates, setInitialBlockStates] = useState<Record<string, unknown>>({});
   const [lastSubmittedPrompt, setLastSubmittedPrompt] = useState('');
   const stopSpeechRef = useRef<(() => void) | null>(null);
 
@@ -90,19 +92,23 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
       const saved = await getSessionWithTurns(requestedSession);
       if (!active || !saved || saved.turns.length === 0) return;
       const latest = saved.turns[saved.turns.length - 1];
+      const savedHtml =
+        typeof latest.component_state?.live_html === 'string'
+          ? latest.component_state.live_html
+          : '';
+      if (!savedHtml) return;
       setActiveSessionId(saved.session.id);
-      setPrompt(latest.prompt_text);
-      setInitialBlockStates(latest.component_state ?? {});
-      initWebMcpSession(saved.session.id, latest.component_state ?? {});
-      setResult({
-        schema: latest.ui_schema,
+      setPrompt('');
+      setLiveResult({
+        title: saved.session.title,
+        html: savedHtml,
         skin: latest.intent_skin,
         providerUsed: 'demo',
-        totalDurationMs: 1,
-        steps: Array.isArray(latest.agent_trace)
-          ? (latest.agent_trace as RuntimeTurnResult['steps'])
-          : [],
+        durationMs: 1,
+        sourceSummary: saved.session.source_summary,
+        charCount: savedHtml.length,
       });
+      setPhase('ready');
       onSkinChange(latest.intent_skin);
     };
     void restore();
@@ -112,15 +118,6 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
   }, [searchParams, onSkinChange]);
 
   useEffect(() => {
-    if (!activeSessionId) return;
-    return subscribeWebMcp((snapshot) => {
-      if (snapshot.sessionId === activeSessionId && snapshot.lastEvent) {
-        void updateLatestTurnComponentState(activeSessionId, snapshot.blockStates);
-      }
-    });
-  }, [activeSessionId]);
-
-  useEffect(() => {
     return () => {
       stopSpeechRef.current?.();
     };
@@ -128,12 +125,14 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
 
   const mascotState: MascotState = isListening
     ? 'listening'
-    : isLoading
+    : isStreaming
       ? 'thinking'
       : errorMessage
         ? 'fallback'
-        : result
-          ? result.schema.mascot_state
+        : liveResult
+          ? liveResult.skin === 'emergency'
+            ? 'emergency'
+            : 'ready'
           : 'idle';
 
   const requestPeerConsent = (request: PeerConsentRequest): Promise<PeerConsentResolution> =>
@@ -159,7 +158,10 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
     setLastSubmittedPrompt(trimmed);
     setErrorMessage(null);
     setVoiceNotice(null);
-    setIsLoading(true);
+    setStreamingHtml('');
+    setIsStreaming(true);
+    setPhase('analyzing');
+    setPhaseDetail('Analyzing request...');
 
     try {
       let peerDiscovery: PeerDiscoveryResult | null = null;
@@ -171,7 +173,7 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
           setVoiceNotice(
             isAppError(peerErr)
               ? `${peerErr.message} Continuing with local providers.`
-              : 'Peer connection skipped. Continuing with local providers.',
+              : 'Peer connection skipped. Continuing locally.',
           );
         }
       }
@@ -182,24 +184,83 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
       if (forceDemo && override) {
         saveRuntimeConfig(override);
       }
-      const turn = await runAgentTurn(trimmed, mode, override, peerDiscovery);
-      setResult(turn);
-      onSkinChange(turn.skin);
+
+      const generated = await generateLiveApp(
+        trimmed,
+        {
+          onPhase: (nextPhase, detail) => {
+            setPhase(nextPhase);
+            setPhaseDetail(detail);
+          },
+          onChunk: (partial) => {
+            setStreamingHtml(partial);
+          },
+        },
+        {
+          previousHtml: liveResult?.html ?? null,
+          overrideConfig: override,
+          peerDiscovery,
+        },
+      );
+
+      setLiveResult(generated);
+      setPrompt('');
+      onSkinChange(generated.skin);
+
       try {
-        const persisted = await saveTurnToHistory(trimmed, mode, turn, activeSessionId);
+        const persisted = await saveTurnToHistory(
+          trimmed,
+          mode,
+          {
+            skin: generated.skin,
+            providerUsed: generated.providerUsed,
+            totalDurationMs: generated.durationMs,
+            steps: [
+              {
+                agent: 'chameleon_orchestrator',
+                role: 'front_man',
+                durationMs: generated.durationMs,
+                summary: `Built live sandboxed app (${generated.charCount} chars)`,
+              },
+            ],
+            schema: {
+              schema_version: '1.0',
+              session_title: generated.title,
+              skin: generated.skin,
+              mascot_state: generated.skin === 'emergency' ? 'emergency' : 'ready',
+              sources: [
+                {
+                  name: generated.sourceSummary,
+                  mode: generated.providerUsed === 'demo' ? 'demo' : 'byok',
+                  attribution: 'Generated live inside isolated sandbox',
+                },
+              ],
+              blocks: [
+                {
+                  id: 'live_app_meta',
+                  type: 'summary_card',
+                  title: generated.title,
+                  props: {
+                    headline: 'Live generated application stored locally in IndexedDB',
+                    points: [`Provider: ${generated.providerUsed}`, `Size: ${generated.charCount} chars`],
+                  },
+                },
+              ],
+            },
+          },
+          activeSessionId,
+          { live_html: generated.html },
+        );
         setActiveSessionId(persisted.sessionId);
-        setInitialBlockStates({});
-        initWebMcpSession(persisted.sessionId, {});
       } catch {
-        // Non-fatal if IndexedDB is restricted in private mode
+        // Non-fatal if IndexedDB is restricted
       }
     } catch (err) {
       setErrorMessage(
-        isAppError(err) ? err.message : 'Unable to compose the requested interface.',
+        isAppError(err) ? err.message : 'Unable to build the requested live interface.',
       );
-      onSkinChange('neutral');
     } finally {
-      setIsLoading(false);
+      setIsStreaming(false);
     }
   };
 
@@ -242,17 +303,16 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
     setIsListening(false);
     setPrompt('');
     setInputMode('text');
-    setResult(null);
+    setLiveResult(null);
+    setStreamingHtml('');
     setActiveSessionId(null);
-    setInitialBlockStates({});
     setSearchParams({});
-    initWebMcpSession(null, {});
     setErrorMessage(null);
     setVoiceNotice(null);
     onSkinChange('neutral');
   };
 
-  const isActive = Boolean(result || isLoading || errorMessage);
+  const isActive = Boolean(liveResult || isStreaming || errorMessage);
 
   return (
     <div className="mx-auto w-full max-w-5xl px-5 pb-20 pt-4 sm:px-8">
@@ -270,8 +330,8 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
             className="mb-9 max-w-md text-base leading-relaxed sm:text-lg"
             style={{ color: 'var(--text-muted)' }}
           >
-            Describe what you need by text or voice. Chameleon builds a live, interactive interface
-            around it in seconds.
+            Describe anything by text or voice. Chameleon builds a live, working web app around your
+            request in real time.
           </p>
 
           <form onSubmit={handleSubmit} className="w-full max-w-[620px]">
@@ -290,7 +350,7 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
                   setPrompt(event.target.value);
                   setInputMode('text');
                 }}
-                placeholder="Ask for hotels, emergency steps, or a checklist..."
+                placeholder="Ask for any tool, calculator, explorer, or live dashboard..."
                 aria-label="Describe what you need"
                 className="min-h-[48px] flex-1 bg-transparent text-base outline-none"
                 style={{ color: 'var(--text-main)' }}
@@ -365,18 +425,20 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
           <p className="mt-10 text-xs" style={{ color: 'var(--text-muted)' }}>
             Running in{' '}
             <strong style={{ color: 'var(--text-main)' }}>
-              {activeConfig.provider === 'demo' ? 'Demo Mode' : `${activeConfig.provider} (BYOK)`}
+              {activeConfig.provider === 'demo'
+                ? 'Demo Mode (4 live showcases)'
+                : `${activeConfig.provider} (${activeConfig.model})`}
             </strong>{' '}
             ·{' '}
-            <Link to="/inspector" className="underline underline-offset-4 hover:opacity-80">
-              Open Agentic Web (WWAW 0.3)
+            <Link to="/settings" className="underline underline-offset-4 hover:opacity-80">
+              {activeConfig.provider === 'demo' ? 'Connect DeepSeek / Gemini / OpenAI' : 'Change API'}
             </Link>
           </p>
         </div>
       ) : (
-        <div className="space-y-6 pt-2">
+        <div className="space-y-4 pt-2">
           <div className="flex flex-wrap items-center gap-3">
-            <ChameleonMascot state={mascotState} size={48} interactive className="shrink-0" />
+            <ChameleonMascot state={mascotState} size={46} interactive className="shrink-0" />
             <form onSubmit={handleSubmit} className="flex flex-1 items-center gap-2">
               <div
                 className="flex flex-1 items-center gap-2 rounded-full border p-1.5 pl-4"
@@ -392,7 +454,11 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
                     setPrompt(event.target.value);
                     setInputMode('text');
                   }}
-                  placeholder="Refine or enter a new request..."
+                  placeholder={
+                    liveResult
+                      ? 'Ask to modify this live app (e.g. add dark mode, filters, or export)...'
+                      : 'Describe what you want to build...'
+                  }
                   aria-label="Refine or enter a new request"
                   className="min-h-[44px] flex-1 bg-transparent text-sm outline-none"
                   style={{ color: 'var(--text-main)' }}
@@ -412,7 +478,7 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
                 </button>
                 <button
                   type="submit"
-                  disabled={!prompt.trim() || isLoading}
+                  disabled={!prompt.trim() || isStreaming}
                   aria-label="Submit request"
                   className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full disabled:opacity-35"
                   style={{
@@ -435,6 +501,27 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
             </button>
           </div>
 
+          {activeConfig.provider === 'demo' && !isStreaming && liveResult && (
+            <div
+              className="flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-2.5 text-xs"
+              style={{ backgroundColor: 'var(--surface-elevated)', color: 'var(--text-muted)' }}
+            >
+              <span className="inline-flex items-center gap-2">
+                <Sparkles className="h-3.5 w-3.5" style={{ color: 'var(--text-main)' }} aria-hidden="true" />
+                Showing a local Demo showcase. Connect your DeepSeek, Gemini, or OpenAI key to build
+                any custom app live.
+              </span>
+              <Link
+                to="/settings"
+                className="inline-flex items-center gap-1.5 font-semibold underline underline-offset-4"
+                style={{ color: 'var(--text-main)' }}
+              >
+                <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                Connect API
+              </Link>
+            </div>
+          )}
+
           {voiceNotice && (
             <p
               role="status"
@@ -451,7 +538,7 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
           {errorMessage && (
             <div
               role="alert"
-              className="rounded-2xl border p-5"
+              className="rounded-3xl border p-5"
               style={{
                 backgroundColor: 'var(--status-error-bg)',
                 borderColor: 'var(--status-error)',
@@ -461,7 +548,7 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
               <div className="mb-3 flex items-start gap-3">
                 <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
                 <div>
-                  <p className="font-semibold">Unable to generate interface</p>
+                  <p className="font-semibold">Unable to build live interface</p>
                   <p className="text-sm opacity-90">{errorMessage}</p>
                 </div>
               </div>
@@ -487,52 +574,15 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
             </div>
           )}
 
-          {isLoading && <UiComposerSkeleton />}
-
-          {!isLoading && result && (
-            <div className="space-y-4">
-              <div
-                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl px-4 py-2.5 text-xs"
-                style={{
-                  backgroundColor: 'var(--surface-elevated)',
-                  color: 'var(--text-main)',
-                }}
-              >
-                <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className="rounded-full px-2.5 py-0.5 font-semibold uppercase"
-                    style={{ backgroundColor: 'var(--brand-primary)', color: 'var(--brand-on-primary)' }}
-                  >
-                    {result.skin}
-                  </span>
-                  <span>
-                    Provider: <strong>{result.providerUsed}</strong>
-                  </span>
-                  <span>
-                    Agents: <strong>{result.steps.map((s) => s.agent).join(' -> ')}</strong>
-                  </span>
-                </div>
-                <span className="font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                  {result.totalDurationMs} ms
-                </span>
-              </div>
-
-              <h1 className="font-display text-2xl font-bold">{result.schema.session_title}</h1>
-
-              <UiComposerView
-                schema={result.schema}
-                rejectedBlocks={result.rejectedBlocks}
-                initialBlockStates={initialBlockStates}
-              />
-
-              <div className="pt-2 text-xs" style={{ color: 'var(--text-muted)' }}>
-                {result.schema.sources.map((src) => (
-                  <p key={`${src.name}-${src.mode}`}>
-                    Source: <strong>{src.name}</strong> ({src.mode}) — {src.attribution}
-                  </p>
-                ))}
-              </div>
-            </div>
+          {(isStreaming || liveResult) && (
+            <LiveAppCanvasView
+              title={liveResult?.title || lastSubmittedPrompt || 'Chameleon Live App'}
+              html={liveResult?.html || ''}
+              streamingHtml={streamingHtml}
+              phase={phase}
+              phaseDetail={phaseDetail}
+              isStreaming={isStreaming}
+            />
           )}
         </div>
       )}
