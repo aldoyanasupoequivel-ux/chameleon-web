@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowUp,
@@ -13,6 +13,12 @@ import {
 } from 'lucide-react';
 import { ChameleonMascot } from '../../assets/ChameleonMascot.tsx';
 import { isAppError } from '../../core/errors.ts';
+import { initWebMcpSession, subscribeWebMcp } from '../../core/webmcp.service.ts';
+import {
+  getSessionWithTurns,
+  saveTurnToHistory,
+  updateLatestTurnComponentState,
+} from '../history/history.service.ts';
 import {
   getActiveRuntimeConfig,
   runAgentTurn,
@@ -57,6 +63,7 @@ interface LandingViewProps {
 }
 
 export function LandingView({ onSkinChange }: LandingViewProps) {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [prompt, setPrompt] = useState('');
   const [inputMode, setInputMode] = useState<'text' | 'voice'>('text');
   const [isLoading, setIsLoading] = useState(false);
@@ -67,11 +74,51 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
   const peerResolverRef = useRef<((res: PeerConsentResolution) => void) | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [result, setResult] = useState<RuntimeTurnResult | null>(null);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [initialBlockStates, setInitialBlockStates] = useState<Record<string, unknown>>({});
   const [lastSubmittedPrompt, setLastSubmittedPrompt] = useState('');
   const stopSpeechRef = useRef<(() => void) | null>(null);
 
   const activeConfig = getActiveRuntimeConfig();
   const speechSupported = isSpeechSupported();
+
+  useEffect(() => {
+    const requestedSession = searchParams.get('session');
+    if (!requestedSession) return;
+    let active = true;
+    const restore = async () => {
+      const saved = await getSessionWithTurns(requestedSession);
+      if (!active || !saved || saved.turns.length === 0) return;
+      const latest = saved.turns[saved.turns.length - 1];
+      setActiveSessionId(saved.session.id);
+      setPrompt(latest.prompt_text);
+      setInitialBlockStates(latest.component_state ?? {});
+      initWebMcpSession(saved.session.id, latest.component_state ?? {});
+      setResult({
+        schema: latest.ui_schema,
+        skin: latest.intent_skin,
+        providerUsed: 'demo',
+        totalDurationMs: 1,
+        steps: Array.isArray(latest.agent_trace)
+          ? (latest.agent_trace as RuntimeTurnResult['steps'])
+          : [],
+      });
+      onSkinChange(latest.intent_skin);
+    };
+    void restore();
+    return () => {
+      active = false;
+    };
+  }, [searchParams, onSkinChange]);
+
+  useEffect(() => {
+    if (!activeSessionId) return;
+    return subscribeWebMcp((snapshot) => {
+      if (snapshot.sessionId === activeSessionId && snapshot.lastEvent) {
+        void updateLatestTurnComponentState(activeSessionId, snapshot.blockStates);
+      }
+    });
+  }, [activeSessionId]);
 
   useEffect(() => {
     return () => {
@@ -138,6 +185,14 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
       const turn = await runAgentTurn(trimmed, mode, override, peerDiscovery);
       setResult(turn);
       onSkinChange(turn.skin);
+      try {
+        const persisted = await saveTurnToHistory(trimmed, mode, turn, activeSessionId);
+        setActiveSessionId(persisted.sessionId);
+        setInitialBlockStates({});
+        initWebMcpSession(persisted.sessionId, {});
+      } catch {
+        // Non-fatal if IndexedDB is restricted in private mode
+      }
     } catch (err) {
       setErrorMessage(
         isAppError(err) ? err.message : 'Unable to compose the requested interface.',
@@ -188,6 +243,10 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
     setPrompt('');
     setInputMode('text');
     setResult(null);
+    setActiveSessionId(null);
+    setInitialBlockStates({});
+    setSearchParams({});
+    initWebMcpSession(null, {});
     setErrorMessage(null);
     setVoiceNotice(null);
     onSkinChange('neutral');
@@ -463,6 +522,7 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
               <UiComposerView
                 schema={result.schema}
                 rejectedBlocks={result.rejectedBlocks}
+                initialBlockStates={initialBlockStates}
               />
 
               <div className="pt-2 text-xs" style={{ color: 'var(--text-muted)' }}>

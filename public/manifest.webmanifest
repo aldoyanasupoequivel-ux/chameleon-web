@@ -1,0 +1,17 @@
+{
+  "name": "Chameleon Web",
+  "short_name": "Chameleon",
+  "description": "Browser-native Generative UI layer for the Open Agentic Web (WWAW).",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#18181B",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
