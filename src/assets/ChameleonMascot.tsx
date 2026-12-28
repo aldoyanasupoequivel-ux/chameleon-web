@@ -17,8 +17,8 @@ const STATE_LABEL: Record<MascotState, string> = {
   fallback: 'Chameleon fallback mode',
 };
 
-/* Chameleon color spectrum used for interactive shifts */
-export const CHAMELEON_SPECTRUM = ['#2EE59D', '#4C9AFF', '#A78BFA', '#FF5A36', '#FACC15', '#22D3EE'];
+/* Matte, natural chameleon color spectrum (zero neon) */
+export const CHAMELEON_SPECTRUM = ['#E07A47', '#3B9B78', '#5A86D6', '#8E7CE0', '#C9943E', '#DC4C3E'];
 
 const EYE_CENTER = { x: 84, y: 56 };
 const MAX_PUPIL_OFFSET = 2.6;
@@ -92,7 +92,6 @@ export function ChameleonMascot({
       viewBox="0 0 120 120"
       fill="none"
       className={interactive ? '' : className}
-      style={{ filter: `drop-shadow(0 6px 18px ${spectrumIndex !== null ? `${accentColor}55` : 'var(--brand-glow)'})` }}
     >
       {state === 'listening' && (
         <circle cx="60" cy="60" r="50" fill={accentColor} fillOpacity="0.14" className="mascot-pulse" />
