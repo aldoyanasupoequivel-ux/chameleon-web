@@ -3,12 +3,20 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   extractHtmlDocument,
   generateLiveApp,
+  isRefinementPrompt,
 } from '../src/modules/live-app/live-app.service.ts';
 import { LiveAppCanvasView } from '../src/modules/live-app/LiveAppCanvas.view.tsx';
 
 describe('Live Generative App Engine & DeepSeek Streaming (Sprint 4)', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('distinguishes brand-new topics from refinement instructions', () => {
+    expect(isRefinementPrompt('fauna típica del Perú')).toBe(false);
+    expect(isRefinementPrompt('calculadora de hipoteca')).toBe(false);
+    expect(isRefinementPrompt('agrégale modo oscuro y botón exportar CSV')).toBe(true);
+    expect(isRefinementPrompt('change colors to warm emerald and add a filter')).toBe(true);
   });
 
   it('strips markdown fences and extracts a clean HTML document', () => {

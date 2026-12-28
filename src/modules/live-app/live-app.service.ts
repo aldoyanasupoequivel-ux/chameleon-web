@@ -40,22 +40,36 @@ export function extractHtmlDocument(raw: string): string {
   return candidate;
 }
 
+const REFINEMENT_PATTERN =
+  /\b(add|agrega|añade|anade|change|cambia|update|actualiza|modify|modifica|edit|edita|fix|arregla|remove|quita|elimina|make it|hazlo|ponle|mejora|improve|filter|filtro|dark mode|modo oscuro|export|exporta|color|colores|translate|traduce)\b/i;
+
+const EXPLICIT_LOCAL_PLACES_PATTERN =
+  /\b(hotel|hoteles|hostel|hostal|restaurant|restaurante|restaurantes|cafe|cafeteria|pharmacy|farmacia|hospital|clinica|museum|museo)\b/i;
+
+export function isRefinementPrompt(prompt: string): boolean {
+  return REFINEMENT_PATTERN.test(prompt.trim());
+}
+
 function buildLiveBuilderSystemPrompt(
   skin: AdaptiveSkin,
   contextNote: string,
 ): string {
   return [
-    'You are Chameleon Web, a world-class Generative UI engineer.',
-    'Your job is to generate a SINGLE, complete, self-contained, 100% functional HTML5 web application (<!DOCTYPE html>...</html>) tailored specifically to the user request.',
-    'Rules:',
-    '1. Output ONLY raw HTML starting with <!DOCTYPE html> and ending with </html>. Do NOT wrap in markdown code fences or explanations.',
-    '2. Write all CSS inside <style> and all interactive JavaScript inside <script>. Zero external npm imports; use clean modern vanilla JS, SVG icons (zero emojis), and responsive CSS Grid/Flexbox.',
-    '3. Make the application genuinely interactive and 100% working: live calculations, filters, tabs, timers, charts (SVG/Canvas), forms, state updates, or CSV/JSON export when relevant.',
-    '4. Visual style: clean, airy minimalism (pure white #ffffff canvas, soft #f5f5f4 surfaces, #18181b crisp ink, rounded-2xl cards, pill buttons, generous spacing, high WCAG AA contrast).',
+    'You are Chameleon Web, a principal product designer and frontend engineer building bespoke, publication-grade interactive web applications.',
+    'Generate a SINGLE, complete, self-contained, 100% functional HTML5 web application (<!DOCTYPE html>...</html>) built specifically for the user request.',
+    'Design & Craft Requirements:',
+    '1. Output ONLY raw HTML starting with <!DOCTYPE html> and ending with </html>. Never wrap in markdown fences or prose.',
+    '2. Write all CSS inside <style> and all interactive JavaScript inside <script>. Use clean vanilla JS, crisp inline SVG icons/illustrations (ZERO emojis), and fluid CSS Grid/Flexbox.',
+    '3. Visual excellence (Apple / Linear / Family editorial craft):',
+    '   - Pure white (#ffffff) or soft warm off-white (#fafaf9) canvas, subtle elevated surfaces (#f5f5f4), crisp ink (#18181b), muted secondary text (#64748b), and ONE harmonious domain-appropriate accent color.',
+    '   - Generous whitespace (32px page padding, 24px card padding, 20px–24px border-radius), clear typographic hierarchy (large bold hero header + crisp subtitle + scannable cards), subtle borders (1px solid #ececec) and airy shadows.',
+    '   - NEVER show empty placeholder boxes, "0 results", "No disponible", or unrequested maps/sidebars. Every visible element must have rich, authentic, useful content.',
+    '   - Enrich the UI with bespoke interactive elements tailored to the topic: interactive filters/tabs, instant search, expandable detail modals/drawers, live calculators/sliders, inline SVG charts or custom vector illustrations, comparison views, or JSON/CSV export when helpful.',
+    '4. Match the user language 100% automatically (Spanish prompt -> 100% natural Spanish UI; English prompt -> 100% natural English UI).',
     skin === 'emergency'
-      ? '5. URGENCY MODE: Use high-contrast red (#dc2626) alert banner at top, large >= 52px action buttons, immediate numbered steps, and tel: links.'
-      : '5. Match the user language automatically (if the user writes in Spanish, build the entire UI in Spanish; if in English, build in English).',
-    contextNote ? `6. LIVE DATA CONTEXT TO USE DIRECTLY IN THE APP:\n${contextNote}` : '',
+      ? '5. URGENCY MODE: Prioritize immediate clarity with a high-contrast red (#dc2626) alert header, numbered action steps, large >= 52px call/copy buttons, and a working countdown timer.'
+      : '5. Stay strictly focused on the exact topic requested by the user — do NOT introduce unrelated topics or leftover themes.',
+    contextNote ? `6. VERIFIED LIVE DATA (use only if directly relevant to the user prompt):\n${contextNote}` : '',
   ]
     .filter(Boolean)
     .join('\n');
@@ -312,12 +326,14 @@ export async function generateLiveApp(
     if (options?.peerDiscovery) {
       contextNote = `Peer WWAW site discovered with visitor consent:\n${JSON.stringify(options.peerDiscovery.manifest, null, 2).slice(0, 4000)}`;
       sourceSummary = `Peer: ${options.peerDiscovery.manifest.site_name || options.peerDiscovery.origin}`;
-    } else if (skin === 'explore') {
-      callbacks.onPhase('fetching_data', 'Fetching live place data from OpenStreetMap...');
+    } else if (EXPLICIT_LOCAL_PLACES_PATTERN.test(cleanPrompt)) {
+      callbacks.onPhase('fetching_data', 'Checking live OpenStreetMap places...');
       const lookup = await lookupPlacesDual(cleanPrompt);
-      livePlaces = lookup.places;
-      contextNote = `Real places retrieved from ${lookup.sourceName} (${lookup.attribution}):\n${JSON.stringify(lookup.places.slice(0, 8))}`;
-      sourceSummary = `${sourceSummary} + ${lookup.sourceName}`;
+      if (lookup.places.length > 0 && (lookup.sourceMode === 'live' || lookup.sourceMode === 'cache')) {
+        livePlaces = lookup.places;
+        contextNote = `Real places retrieved from ${lookup.sourceName} (${lookup.attribution}):\n${JSON.stringify(lookup.places.slice(0, 8))}`;
+        sourceSummary = `${sourceSummary} + ${lookup.sourceName}`;
+      }
     }
 
     callbacks.onPhase(

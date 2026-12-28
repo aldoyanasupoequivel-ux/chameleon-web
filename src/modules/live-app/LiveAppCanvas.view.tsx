@@ -167,7 +167,7 @@ export function LiveAppCanvasView({
           title={title}
           sandbox="allow-scripts allow-downloads allow-forms"
           srcDoc={html}
-          className={`w-full border-0 bg-white ${fullscreen ? 'flex-1' : 'h-[640px]'}`}
+          className={`w-full border-0 bg-white ${fullscreen ? 'flex-1' : 'h-[76vh] min-h-[680px]'}`}
         />
       )}
     </section>

@@ -22,6 +22,7 @@ import {
 import { getSessionWithTurns, saveTurnToHistory } from '../history/history.service.ts';
 import {
   generateLiveApp,
+  isRefinementPrompt,
   type GenerationPhase,
   type LiveAppGenerationResult,
 } from '../live-app/live-app.service.ts';
@@ -42,19 +43,19 @@ import { isSpeechSupported, startVoiceCapture } from './speech.service.ts';
 
 const SAMPLE_PROMPTS = [
   {
-    label: 'Explore places',
+    label: 'Visual explorer',
     icon: Compass,
-    prompt: 'Interactive hotel & restaurant explorer in Ayacucho with shortlist and CSV export',
+    prompt: 'Interactive visual guide to the solar system planets with comparison sliders and quiz',
   },
   {
     label: 'Urgent help',
     icon: Siren,
-    prompt: 'The first floor is flooded and there are loose electrical cables',
+    prompt: 'Emergency home flood and electrical safety response console with checklist and timer',
   },
   {
-    label: 'Step-by-step plan',
+    label: 'Smart planner',
     icon: ListChecks,
-    prompt: 'Interactive checklist and budget calculator for a neighborhood store license',
+    prompt: 'Interactive project budget calculator and milestone tracker with CSV export',
   },
 ];
 
@@ -71,6 +72,7 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
   const [phaseDetail, setPhaseDetail] = useState('');
   const [streamingHtml, setStreamingHtml] = useState('');
   const [liveResult, setLiveResult] = useState<LiveAppGenerationResult | null>(null);
+  const [refineMode, setRefineMode] = useState<'auto' | 'refine' | 'fresh'>('auto');
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [isListening, setIsListening] = useState(false);
   const [voiceModalOpen, setVoiceModalOpen] = useState(false);
@@ -185,6 +187,15 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
         saveRuntimeConfig(override);
       }
 
+      const shouldRefine =
+        Boolean(liveResult?.html) &&
+        (refineMode === 'refine' || (refineMode === 'auto' && isRefinementPrompt(trimmed)));
+
+      if (!shouldRefine) {
+        setLiveResult(null);
+        setActiveSessionId(null);
+      }
+
       const generated = await generateLiveApp(
         trimmed,
         {
@@ -197,7 +208,7 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
           },
         },
         {
-          previousHtml: liveResult?.html ?? null,
+          previousHtml: shouldRefine ? liveResult?.html ?? null : null,
           overrideConfig: override,
           peerDiscovery,
         },
@@ -315,7 +326,9 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
   const isActive = Boolean(liveResult || isStreaming || errorMessage);
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-5 pb-20 pt-4 sm:px-8">
+    <div
+      className={`mx-auto w-full px-4 pb-16 pt-4 sm:px-6 ${isActive ? 'max-w-7xl' : 'max-w-5xl'}`}
+    >
       {!isActive ? (
         <div className="flex min-h-[calc(100vh-8.5rem)] flex-col items-center justify-center text-center">
           <ChameleonMascot state={mascotState} size={136} interactive className="mb-4" />
@@ -350,7 +363,7 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
                   setPrompt(event.target.value);
                   setInputMode('text');
                 }}
-                placeholder="Ask for any tool, calculator, explorer, or live dashboard..."
+                placeholder="Ask for any tool, calculator, explorer, or interactive guide..."
                 aria-label="Describe what you need"
                 className="min-h-[48px] flex-1 bg-transparent text-base outline-none"
                 style={{ color: 'var(--text-main)' }}
@@ -454,11 +467,7 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
                     setPrompt(event.target.value);
                     setInputMode('text');
                   }}
-                  placeholder={
-                    liveResult
-                      ? 'Ask to modify this live app (e.g. add dark mode, filters, or export)...'
-                      : 'Describe what you want to build...'
-                  }
+                  placeholder="Ask for something new, or say 'add dark mode / filter' to refine this app..."
                   aria-label="Refine or enter a new request"
                   className="min-h-[44px] flex-1 bg-transparent text-sm outline-none"
                   style={{ color: 'var(--text-main)' }}
@@ -490,15 +499,30 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
                 </button>
               </div>
             </form>
-            <button
-              type="button"
-              onClick={handleReset}
-              className="flex min-h-[44px] items-center gap-1.5 rounded-full px-4 text-sm font-medium"
-              style={{ backgroundColor: 'var(--surface-elevated)', color: 'var(--text-main)' }}
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              New
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setRefineMode((prev) => (prev === 'refine' ? 'fresh' : 'refine'))}
+                title="Toggle whether the next prompt edits the current app or builds a brand new one"
+                className="min-h-[44px] rounded-full border px-3.5 text-xs font-semibold"
+                style={{
+                  borderColor: 'var(--border-strong)',
+                  backgroundColor: refineMode === 'refine' ? 'var(--brand-soft)' : 'var(--surface-card)',
+                  color: 'var(--text-main)',
+                }}
+              >
+                {refineMode === 'refine' ? 'Mode: Edit current' : refineMode === 'fresh' ? 'Mode: New app' : 'Mode: Auto'}
+              </button>
+              <button
+                type="button"
+                onClick={handleReset}
+                className="flex min-h-[44px] items-center gap-1.5 rounded-full px-4 text-sm font-medium"
+                style={{ backgroundColor: 'var(--surface-elevated)', color: 'var(--text-main)' }}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                New
+              </button>
+            </div>
           </div>
 
           {activeConfig.provider === 'demo' && !isStreaming && liveResult && (
