@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { Eye, EyeOff, KeyRound, Moon, Shield, Sun, Trash2 } from 'lucide-react';
+import { Eye, EyeOff, Globe, KeyRound, Laptop, Moon, Shield, Sun, Trash2 } from 'lucide-react';
+import type { ThemePreference } from '../../core/theme.service.ts';
 import {
   clearSessionCredentials,
   getActiveRuntimeConfig,
@@ -7,19 +8,36 @@ import {
   saveRuntimeConfig,
 } from '../agent-runtime/agent-runtime.service.ts';
 import type { LlmProviderId } from '../agent-runtime/agent-runtime.types.ts';
+import {
+  clearAllPeerConsents,
+  listPeerConsents,
+  revokePeerConsent,
+  setPeerConsentDecision,
+} from '../peer-network/peer-network.service.ts';
+import type { PeerConsentDecision, PeerConsentRecord } from '../peer-network/peer-network.types.ts';
 
 interface SettingsViewProps {
-  theme: 'light' | 'dark';
-  onToggleTheme: () => void;
+  themePreference: ThemePreference;
+  onThemePreferenceChange: (pref: ThemePreference) => void;
 }
 
-export function SettingsView({ theme, onToggleTheme }: SettingsViewProps) {
+const THEME_OPTIONS: Array<{ value: ThemePreference; label: string; icon: typeof Sun }> = [
+  { value: 'light', label: 'Light', icon: Sun },
+  { value: 'dark', label: 'Dark', icon: Moon },
+  { value: 'system', label: 'System', icon: Laptop },
+];
+
+export function SettingsView({
+  themePreference,
+  onThemePreferenceChange,
+}: SettingsViewProps) {
   const initial = getActiveRuntimeConfig();
   const [provider, setProvider] = useState<LlmProviderId>(initial.provider);
   const [model, setModel] = useState(initial.model);
   const [apiKey, setApiKey] = useState(initial.apiKey);
   const [showKey, setShowKey] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [peerRecords, setPeerRecords] = useState<PeerConsentRecord[]>(() => listPeerConsents());
 
   const descriptor = PROVIDER_CATALOG.find((p) => p.id === provider) ?? PROVIDER_CATALOG[0];
 
@@ -47,8 +65,23 @@ export function SettingsView({ theme, onToggleTheme }: SettingsViewProps) {
     setStatusMessage('Session BYOK credentials cleared. Reverted to Demo Mode.');
   };
 
+  const handlePeerDecision = (origin: string, decision: PeerConsentDecision) => {
+    setPeerConsentDecision(origin, decision);
+    setPeerRecords(listPeerConsents());
+  };
+
+  const handleRevokePeer = (origin: string) => {
+    revokePeerConsent(origin);
+    setPeerRecords(listPeerConsents());
+  };
+
+  const handleClearAllPeers = () => {
+    clearAllPeerConsents();
+    setPeerRecords([]);
+  };
+
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-8 sm:px-6">
+    <div className="mx-auto w-full max-w-3xl space-y-6 px-5 py-8 sm:px-8">
       <div>
         <h1 className="font-display text-2xl font-bold">BYOK Providers & Privacy Settings</h1>
         <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
@@ -59,7 +92,7 @@ export function SettingsView({ theme, onToggleTheme }: SettingsViewProps) {
 
       <form
         onSubmit={handleSave}
-        className="space-y-5 rounded-2xl border p-6"
+        className="space-y-5 rounded-3xl border p-6"
         style={{
           backgroundColor: 'var(--surface-card)',
           borderColor: 'var(--border-subtle)',
@@ -77,7 +110,7 @@ export function SettingsView({ theme, onToggleTheme }: SettingsViewProps) {
             return (
               <label
                 key={item.id}
-                className="flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-sm"
+                className="flex cursor-pointer items-start gap-3 rounded-2xl border p-3.5 text-sm"
                 style={{
                   borderColor: selected ? 'var(--brand-primary)' : 'var(--border-subtle)',
                   backgroundColor: selected ? 'var(--brand-soft)' : 'transparent',
@@ -149,7 +182,11 @@ export function SettingsView({ theme, onToggleTheme }: SettingsViewProps) {
                     className="flex h-11 w-11 items-center justify-center rounded-xl border"
                     style={{ borderColor: 'var(--border-strong)', color: 'var(--text-main)' }}
                   >
-                    {showKey ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
+                    {showKey ? (
+                      <EyeOff className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <Eye className="h-4 w-4" aria-hidden="true" />
+                    )}
                   </button>
                 </div>
               </div>
@@ -171,15 +208,15 @@ export function SettingsView({ theme, onToggleTheme }: SettingsViewProps) {
           <button
             type="button"
             onClick={handleClear}
-            className="flex min-h-[44px] items-center gap-2 rounded-xl border px-4 text-sm font-medium"
-            style={{ borderColor: 'var(--border-strong)', color: 'var(--text-main)' }}
+            className="flex min-h-[44px] items-center gap-2 rounded-full px-4 text-sm font-medium"
+            style={{ backgroundColor: 'var(--surface-elevated)', color: 'var(--text-main)' }}
           >
             <Trash2 className="h-4 w-4" aria-hidden="true" />
             Clear session keys
           </button>
           <button
             type="submit"
-            className="min-h-[44px] rounded-xl px-5 text-sm font-semibold"
+            className="min-h-[44px] rounded-full px-5 text-sm font-semibold"
             style={{ backgroundColor: 'var(--brand-primary)', color: 'var(--brand-on-primary)' }}
           >
             Save configuration
@@ -188,7 +225,84 @@ export function SettingsView({ theme, onToggleTheme }: SettingsViewProps) {
       </form>
 
       <section
-        className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-6"
+        className="space-y-4 rounded-3xl border p-6"
+        style={{
+          backgroundColor: 'var(--surface-card)',
+          borderColor: 'var(--border-subtle)',
+          boxShadow: 'var(--shadow-card)',
+        }}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Globe className="h-5 w-5" style={{ color: 'var(--brand-primary)' }} aria-hidden="true" />
+            <h2 className="text-lg font-bold">Peer Site Consent Policy</h2>
+          </div>
+          {peerRecords.length > 0 && (
+            <button
+              type="button"
+              onClick={handleClearAllPeers}
+              className="min-h-[44px] rounded-full px-3.5 text-xs font-medium"
+              style={{ backgroundColor: 'var(--surface-elevated)', color: 'var(--text-main)' }}
+            >
+              Clear all policies
+            </button>
+          )}
+        </div>
+
+        {peerRecords.length === 0 ? (
+          <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
+            No peer site decisions stored yet. Chameleon Web always asks for explicit consent
+            before contacting any external Open Agentic Web origin.
+          </p>
+        ) : (
+          <ul className="space-y-3">
+            {peerRecords.map((record) => (
+              <li
+                key={record.origin}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-3.5 text-sm"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <div>
+                  <p className="font-semibold">{record.peerName}</p>
+                  <p className="font-mono text-xs" style={{ color: 'var(--text-muted)' }}>
+                    {record.origin}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(['allow', 'ask', 'deny'] as PeerConsentDecision[]).map((opt) => (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => handlePeerDecision(record.origin, opt)}
+                      className="min-h-[40px] rounded-full px-3 text-xs font-semibold capitalize"
+                      style={{
+                        backgroundColor:
+                          record.decision === opt ? 'var(--brand-primary)' : 'var(--surface-elevated)',
+                        color:
+                          record.decision === opt ? 'var(--brand-on-primary)' : 'var(--text-main)',
+                      }}
+                    >
+                      {opt}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => handleRevokePeer(record.origin)}
+                    aria-label={`Remove ${record.origin}`}
+                    className="flex h-10 w-10 items-center justify-center rounded-full"
+                    style={{ backgroundColor: 'var(--surface-elevated)', color: 'var(--text-muted)' }}
+                  >
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section
+        className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border p-6"
         style={{
           backgroundColor: 'var(--surface-card)',
           borderColor: 'var(--border-subtle)',
@@ -200,19 +314,31 @@ export function SettingsView({ theme, onToggleTheme }: SettingsViewProps) {
           <div>
             <h2 className="text-base font-bold">Appearance</h2>
             <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-              Switch between Light and Dark mode across all adaptive skins.
+              Light, Dark, or follow your operating system preference across all adaptive skins.
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={onToggleTheme}
-          className="flex min-h-[44px] items-center gap-2 rounded-xl border px-4 text-sm font-medium"
-          style={{ borderColor: 'var(--border-strong)', color: 'var(--text-main)' }}
-        >
-          {theme === 'light' ? <Moon className="h-4 w-4" aria-hidden="true" /> : <Sun className="h-4 w-4" aria-hidden="true" />}
-          {theme === 'light' ? 'Switch to Dark' : 'Switch to Light'}
-        </button>
+        <div className="flex gap-1.5 rounded-full p-1" style={{ backgroundColor: 'var(--surface-elevated)' }}>
+          {THEME_OPTIONS.map(({ value, label, icon: Icon }) => {
+            const active = themePreference === value;
+            return (
+              <button
+                key={value}
+                type="button"
+                onClick={() => onThemePreferenceChange(value)}
+                aria-pressed={active}
+                className="flex min-h-[40px] items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold"
+                style={{
+                  backgroundColor: active ? 'var(--brand-primary)' : 'transparent',
+                  color: active ? 'var(--brand-on-primary)' : 'var(--text-main)',
+                }}
+              >
+                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                {label}
+              </button>
+            );
+          })}
+        </div>
       </section>
     </div>
   );
