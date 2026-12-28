@@ -5,7 +5,7 @@
   "llm_router": {
     "default_provider": "client_side_byok",
     "default_fallback": "demo_deterministic",
-    "supported_providers": ["demo", "webllm", "openai", "gemini", "openrouter"]
+    "supported_providers": ["demo", "deepseek", "gemini", "openai", "openrouter", "webllm"]
   },
   "peer_policy": "restricted",
   "require_user_consent": true,

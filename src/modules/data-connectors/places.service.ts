@@ -245,38 +245,13 @@ export async function lookupPlacesDual(prompt: string): Promise<PlacesLookupResu
     });
   }
 
-  // Honest fallback if offline or Overpass rate-limited with no cache
+  // Return empty honest result when live providers are unavailable (zero hardcoded fallback venues)
   return {
-    center: { lat: -13.1631, lng: -74.2236 },
-    places: [
-      {
-        id: 'fallback_1',
-        name: 'Historic Center Lodging (Offline Sample)',
-        address: 'Near Main Square — live provider currently unreachable',
-        lat: -13.1605,
-        lng: -74.2252,
-        photo_url: null,
-        rating: null,
-        review_count: null,
-        phone: null,
-        source_label: 'Offline Fallback (no fabricated ratings)',
-      },
-      {
-        id: 'fallback_2',
-        name: 'Plaza Boutique Stay (Offline Sample)',
-        address: 'Downtown District — live provider currently unreachable',
-        lat: -13.1628,
-        lng: -74.2221,
-        photo_url: null,
-        rating: null,
-        review_count: null,
-        phone: null,
-        source_label: 'Offline Fallback (no fabricated ratings)',
-      },
-    ],
-    sourceName: 'Chameleon Offline Fallback',
+    center: { lat: 0, lng: 0 },
+    places: [],
+    sourceName: 'OpenStreetMap',
     sourceMode: 'demo',
-    attribution: 'Live OpenStreetMap/Overpass unavailable or rate-limited — showing sample structure.',
+    attribution: 'Live OpenStreetMap/Overpass unavailable for this query.',
   };
 }
 

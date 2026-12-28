@@ -19,34 +19,42 @@ import type {
 } from './agent-runtime.types.ts';
 
 const SESSION_CONFIG_KEY = 'chameleon_web_runtime_config_v1';
+const PERSISTENT_CONFIG_KEY = 'chameleon_web_runtime_config_persisted_v1';
 const REQUEST_TIMEOUT_MS = 20_000;
 
 export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'demo',
     label: 'Demo Mode (Instant, No Key)',
-    description: 'Local deterministic classifier emitting real Zod-validated schemas in under 2 seconds.',
+    description: 'Streams interactive showcase apps locally in under 1 second without an API key.',
     requiresKey: false,
     defaultModel: 'deterministic-v1',
   },
   {
+    id: 'deepseek',
+    label: 'DeepSeek (BYOK — Recommended)',
+    description: 'Direct browser-to-DeepSeek SSE streaming using your personal API key in sessionStorage.',
+    requiresKey: true,
+    defaultModel: 'deepseek-chat',
+  },
+  {
     id: 'gemini',
     label: 'Google Gemini (BYOK)',
-    description: 'Direct browser-to-Gemini call using your personal API key stored in sessionStorage.',
+    description: 'Direct browser-to-Gemini streaming using your personal API key in sessionStorage.',
     requiresKey: true,
     defaultModel: 'gemini-2.0-flash',
   },
   {
     id: 'openai',
     label: 'OpenAI (BYOK)',
-    description: 'Direct browser-to-OpenAI call using your personal API key stored in sessionStorage.',
+    description: 'Direct browser-to-OpenAI streaming using your personal API key in sessionStorage.',
     requiresKey: true,
     defaultModel: 'gpt-4o-mini',
   },
   {
     id: 'openrouter',
     label: 'OpenRouter (BYOK)',
-    description: 'Route requests to any OpenRouter-supported model with your personal key.',
+    description: 'Route live UI generation to any OpenRouter model with your personal key.',
     requiresKey: true,
     defaultModel: 'openai/gpt-4o-mini',
   },
@@ -139,11 +147,13 @@ const PROCEDURE_TERMS = [
 ];
 
 export function getActiveRuntimeConfig(): RuntimeConfig {
-  if (typeof window === 'undefined' || !window.sessionStorage) {
+  if (typeof window === 'undefined') {
     return { ...DEFAULT_CONFIG };
   }
   try {
-    const raw = window.sessionStorage.getItem(SESSION_CONFIG_KEY);
+    const raw =
+      window.sessionStorage?.getItem(SESSION_CONFIG_KEY) ??
+      window.localStorage?.getItem(PERSISTENT_CONFIG_KEY);
     if (!raw) return { ...DEFAULT_CONFIG };
     const parsed = JSON.parse(raw) as Partial<RuntimeConfig>;
     const validProvider = PROVIDER_CATALOG.find((p) => p.id === parsed.provider);
@@ -154,33 +164,46 @@ export function getActiveRuntimeConfig(): RuntimeConfig {
       apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
     };
   } catch (err) {
-    emitTrace('agent-runtime', 'Failed to read session runtime config; falling back to Demo Mode.', 'warn', {
+    emitTrace('agent-runtime', 'Failed to read runtime config; falling back to Demo Mode.', 'warn', {
       reason: err instanceof Error ? err.message : 'parse_error',
     });
     return { ...DEFAULT_CONFIG };
   }
 }
 
-export function saveRuntimeConfig(config: RuntimeConfig): void {
-  if (typeof window === 'undefined' || !window.sessionStorage) return;
+export function isRuntimeConfigPersisted(): boolean {
+  if (typeof window === 'undefined' || !window.localStorage) return false;
+  return window.localStorage.getItem(PERSISTENT_CONFIG_KEY) !== null;
+}
+
+export function saveRuntimeConfig(config: RuntimeConfig, persistAcrossTabs = true): void {
+  if (typeof window === 'undefined') return;
   const descriptor = PROVIDER_CATALOG.find((p) => p.id === config.provider) ?? PROVIDER_CATALOG[0];
   const sanitized: RuntimeConfig = {
     provider: descriptor.id,
     model: config.model.trim() || descriptor.defaultModel,
     apiKey: descriptor.requiresKey ? config.apiKey.trim() : '',
   };
-  window.sessionStorage.setItem(SESSION_CONFIG_KEY, JSON.stringify(sanitized));
+  const serialized = JSON.stringify(sanitized);
+  window.sessionStorage?.setItem(SESSION_CONFIG_KEY, serialized);
+  if (persistAcrossTabs && descriptor.requiresKey && sanitized.apiKey) {
+    window.localStorage?.setItem(PERSISTENT_CONFIG_KEY, serialized);
+  } else {
+    window.localStorage?.removeItem(PERSISTENT_CONFIG_KEY);
+  }
   emitTrace('agent-runtime', `Runtime provider updated to ${sanitized.provider}.`, 'info', {
     provider: sanitized.provider,
     model: sanitized.model,
     hasKey: sanitized.apiKey.length > 0,
+    persisted: persistAcrossTabs,
   });
 }
 
 export function clearSessionCredentials(): void {
-  if (typeof window === 'undefined' || !window.sessionStorage) return;
-  window.sessionStorage.removeItem(SESSION_CONFIG_KEY);
-  emitTrace('agent-runtime', 'Session BYOK credentials cleared.', 'info');
+  if (typeof window === 'undefined') return;
+  window.sessionStorage?.removeItem(SESSION_CONFIG_KEY);
+  window.localStorage?.removeItem(PERSISTENT_CONFIG_KEY);
+  emitTrace('agent-runtime', 'BYOK credentials cleared from browser storage.', 'info');
 }
 
 export function classifyIntentSkin(prompt: string): AdaptiveSkin {
@@ -610,9 +633,11 @@ async function invokeByokProvider(
     rawContent = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
   } else {
     const endpoint =
-      config.provider === 'openrouter'
-        ? 'https://openrouter.ai/api/v1/chat/completions'
-        : 'https://api.openai.com/v1/chat/completions';
+      config.provider === 'deepseek'
+        ? 'https://api.deepseek.com/chat/completions'
+        : config.provider === 'openrouter'
+          ? 'https://openrouter.ai/api/v1/chat/completions'
+          : 'https://api.openai.com/v1/chat/completions';
     const response = await fetchWithTimeout(endpoint, {
       method: 'POST',
       headers: {

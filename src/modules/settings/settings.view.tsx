@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from 'react';
-import { Eye, EyeOff, Globe, KeyRound, Laptop, Moon, Shield, Sun, Trash2 } from 'lucide-react';
+import { Download, Eye, EyeOff, Globe, KeyRound, Laptop, Moon, Shield, Sun, Trash2 } from 'lucide-react';
+import { getChameleonDB, wipeAllChameleonStores } from '../../core/db.service.ts';
 import type { ThemePreference } from '../../core/theme.service.ts';
 import {
   clearSessionCredentials,
   getActiveRuntimeConfig,
+  isRuntimeConfigPersisted,
   PROVIDER_CATALOG,
   saveRuntimeConfig,
 } from '../agent-runtime/agent-runtime.service.ts';
@@ -39,6 +41,9 @@ export function SettingsView({
   const [provider, setProvider] = useState<LlmProviderId>(initial.provider);
   const [model, setModel] = useState(initial.model);
   const [apiKey, setApiKey] = useState(initial.apiKey);
+  const [rememberKey, setRememberKey] = useState<boolean>(() =>
+    initial.apiKey ? isRuntimeConfigPersisted() : true,
+  );
   const [mapsKey, setMapsKey] = useState(() => getGoogleMapsByokKey());
   const [showKey, setShowKey] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -58,9 +63,9 @@ export function SettingsView({
 
   const handleSave = (event: FormEvent) => {
     event.preventDefault();
-    saveRuntimeConfig({ provider, model, apiKey });
+    saveRuntimeConfig({ provider, model, apiKey }, rememberKey);
     saveGoogleMapsByokKey(mapsKey);
-    setStatusMessage(`Saved runtime configuration for ${descriptor.label} in this browser session.`);
+    setStatusMessage(`Saved runtime configuration for ${descriptor.label} in this browser.`);
   };
 
   const handleClear = () => {
@@ -86,6 +91,48 @@ export function SettingsView({
   const handleClearAllPeers = () => {
     clearAllPeerConsents();
     setPeerRecords([]);
+  };
+
+  const handleExportFullBackup = async () => {
+    const db = await getChameleonDB();
+    const [sessions, turns, customComponents] = await Promise.all([
+      db.getAll('sessions'),
+      db.getAll('turns'),
+      db.getAll('custom_components'),
+    ]);
+    const backup = {
+      backup_version: '1.0',
+      exported_at: new Date().toISOString(),
+      app: 'chameleon-web',
+      includes_secrets: false,
+      data: {
+        sessions,
+        turns,
+        peer_consents: listPeerConsents(),
+        custom_components: customComponents,
+      },
+    };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `chameleon-web-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setStatusMessage('Backup exported (API keys are excluded by default).');
+  };
+
+  const handleWipeAllLocalData = async () => {
+    await wipeAllChameleonStores();
+    clearSessionCredentials();
+    saveGoogleMapsByokKey('');
+    clearAllPeerConsents();
+    setProvider('demo');
+    setModel('deterministic-v1');
+    setApiKey('');
+    setMapsKey('');
+    setPeerRecords([]);
+    setStatusMessage('All local IndexedDB stores and session credentials have been wiped.');
   };
 
   return (
@@ -166,7 +213,7 @@ export function SettingsView({
             {descriptor.requiresKey && (
               <div>
                 <label htmlFor="api-key-input" className="mb-1.5 block text-sm font-medium">
-                  API Key (stored in sessionStorage only)
+                  API Key (stored strictly in your browser, never sent to a Chameleon server)
                 </label>
                 <div className="flex gap-2">
                   <input
@@ -197,6 +244,14 @@ export function SettingsView({
                     )}
                   </button>
                 </div>
+                <label className="mt-2.5 flex cursor-pointer items-center gap-2 text-xs" style={{ color: 'var(--text-muted)' }}>
+                  <input
+                    type="checkbox"
+                    checked={rememberKey}
+                    onChange={(e) => setRememberKey(e.target.checked)}
+                  />
+                  Remember API key in this browser across reloads and tabs
+                </label>
               </div>
             )}
           </div>
@@ -366,6 +421,43 @@ export function SettingsView({
               </button>
             );
           })}
+        </div>
+      </section>
+
+      <section
+        className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border p-6"
+        style={{
+          backgroundColor: 'var(--surface-card)',
+          borderColor: 'var(--border-subtle)',
+          boxShadow: 'var(--shadow-card)',
+        }}
+      >
+        <div>
+          <h2 className="text-base font-bold">Local Backup &amp; Full Wipe</h2>
+          <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+            Export your sessions and peer policies as JSON (API keys excluded), or wipe all local
+            browser data.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => void handleExportFullBackup()}
+            className="flex min-h-[44px] items-center gap-2 rounded-full px-4 text-xs font-semibold"
+            style={{ backgroundColor: 'var(--surface-elevated)', color: 'var(--text-main)' }}
+          >
+            <Download className="h-4 w-4" aria-hidden="true" />
+            Export Backup JSON
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleWipeAllLocalData()}
+            className="flex min-h-[44px] items-center gap-2 rounded-full border px-4 text-xs font-semibold"
+            style={{ borderColor: 'var(--status-error)', color: 'var(--status-error)' }}
+          >
+            <Trash2 className="h-4 w-4" aria-hidden="true" />
+            Wipe all local data
+          </button>
         </div>
       </section>
     </div>

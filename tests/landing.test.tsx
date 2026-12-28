@@ -30,9 +30,16 @@ describe('Minimalist Chameleon Landing (HU-04)', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: /generate interface/i }));
 
-    await waitFor(() => {
-      expect(screen.getByText(/immediate safety actions/i)).toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByText(/live & interactive/i)).toBeInTheDocument();
+        const iframe = document.querySelector('iframe');
+        expect(iframe).toBeInTheDocument();
+        expect(iframe?.getAttribute('sandbox')).toBe('allow-scripts allow-downloads allow-forms');
+        expect(iframe?.getAttribute('sandbox')).not.toContain('allow-same-origin');
+      },
+      { timeout: 3000 },
+    );
     expect(onSkinChange).toHaveBeenCalledWith('emergency');
   });
 
