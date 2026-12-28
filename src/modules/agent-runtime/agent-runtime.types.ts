@@ -4,7 +4,7 @@ import type {
   RejectedBlockInfo,
 } from '../ui-composer/ui-schema.service.ts';
 
-export type LlmProviderId = 'demo' | 'webllm' | 'openai' | 'gemini' | 'openrouter';
+export type LlmProviderId = 'demo' | 'deepseek' | 'gemini' | 'openai' | 'openrouter' | 'webllm';
 
 export interface ProviderDescriptor {
   id: LlmProviderId;

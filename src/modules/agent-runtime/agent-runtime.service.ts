@@ -25,28 +25,35 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'demo',
     label: 'Demo Mode (Instant, No Key)',
-    description: 'Local deterministic classifier emitting real Zod-validated schemas in under 2 seconds.',
+    description: 'Streams interactive showcase apps locally in under 1 second without an API key.',
     requiresKey: false,
     defaultModel: 'deterministic-v1',
   },
   {
+    id: 'deepseek',
+    label: 'DeepSeek (BYOK — Recommended)',
+    description: 'Direct browser-to-DeepSeek SSE streaming using your personal API key in sessionStorage.',
+    requiresKey: true,
+    defaultModel: 'deepseek-chat',
+  },
+  {
     id: 'gemini',
     label: 'Google Gemini (BYOK)',
-    description: 'Direct browser-to-Gemini call using your personal API key stored in sessionStorage.',
+    description: 'Direct browser-to-Gemini streaming using your personal API key in sessionStorage.',
     requiresKey: true,
     defaultModel: 'gemini-2.0-flash',
   },
   {
     id: 'openai',
     label: 'OpenAI (BYOK)',
-    description: 'Direct browser-to-OpenAI call using your personal API key stored in sessionStorage.',
+    description: 'Direct browser-to-OpenAI streaming using your personal API key in sessionStorage.',
     requiresKey: true,
     defaultModel: 'gpt-4o-mini',
   },
   {
     id: 'openrouter',
     label: 'OpenRouter (BYOK)',
-    description: 'Route requests to any OpenRouter-supported model with your personal key.',
+    description: 'Route live UI generation to any OpenRouter model with your personal key.',
     requiresKey: true,
     defaultModel: 'openai/gpt-4o-mini',
   },
@@ -610,9 +617,11 @@ async function invokeByokProvider(
     rawContent = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
   } else {
     const endpoint =
-      config.provider === 'openrouter'
-        ? 'https://openrouter.ai/api/v1/chat/completions'
-        : 'https://api.openai.com/v1/chat/completions';
+      config.provider === 'deepseek'
+        ? 'https://api.deepseek.com/chat/completions'
+        : config.provider === 'openrouter'
+          ? 'https://openrouter.ai/api/v1/chat/completions'
+          : 'https://api.openai.com/v1/chat/completions';
     const response = await fetchWithTimeout(endpoint, {
       method: 'POST',
       headers: {
