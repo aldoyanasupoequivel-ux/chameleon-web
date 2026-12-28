@@ -36,6 +36,15 @@ describe('Minimalist Chameleon Landing (HU-04)', () => {
     expect(onSkinChange).toHaveBeenCalledWith('emergency');
   });
 
+  it('shifts the interactive chameleon color when tapped', () => {
+    renderLanding();
+    const mascotButton = screen.getByRole('button', { name: /shift chameleon color/i });
+    const body = mascotButton.querySelector('path[fill]');
+    const before = body?.getAttribute('fill');
+    fireEvent.click(mascotButton);
+    expect(body?.getAttribute('fill')).not.toBe(before);
+  });
+
   it('opens the voice permission dialog and shows graceful fallback when speech API is unavailable', () => {
     renderLanding();
     fireEvent.click(screen.getByRole('button', { name: /start voice dictation/i }));

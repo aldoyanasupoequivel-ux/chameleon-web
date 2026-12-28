@@ -1,6 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertCircle, ArrowUp, Cpu, Mic, MicOff, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowUp,
+  Compass,
+  ListChecks,
+  Mic,
+  MicOff,
+  Plus,
+  RefreshCw,
+  Siren,
+} from 'lucide-react';
 import { ChameleonMascot } from '../../assets/ChameleonMascot.tsx';
 import { isAppError } from '../../core/errors.ts';
 import {
@@ -15,9 +25,21 @@ import { PermissionModal } from './PermissionModal.view.tsx';
 import { isSpeechSupported, startVoiceCapture } from './speech.service.ts';
 
 const SAMPLE_PROMPTS = [
-  'Find hotels near the historic center of Ayacucho',
-  'The first floor is flooded and there are loose electrical cables',
-  'Checklist and cost estimate for a neighborhood store license',
+  {
+    label: 'Explore places',
+    icon: Compass,
+    prompt: 'Find hotels near the historic center of Ayacucho',
+  },
+  {
+    label: 'Urgent help',
+    icon: Siren,
+    prompt: 'The first floor is flooded and there are loose electrical cables',
+  },
+  {
+    label: 'Step-by-step plan',
+    icon: ListChecks,
+    prompt: 'Checklist and cost estimate for a neighborhood store license',
+  },
 ];
 
 interface LandingViewProps {
@@ -136,21 +158,28 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
   const isActive = Boolean(result || isLoading || errorMessage);
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 pb-16 pt-6 sm:px-6">
+    <div className="mx-auto w-full max-w-5xl px-5 pb-20 pt-4 sm:px-8">
       {!isActive ? (
-        <div className="flex min-h-[calc(100vh-10rem)] flex-col items-center justify-center text-center">
-          <ChameleonMascot state={mascotState} size={112} className="mb-5" />
-          <h1 className="font-display mb-2 text-3xl font-extrabold tracking-tight sm:text-4xl">
-            Chameleon Web
+        <div className="flex min-h-[calc(100vh-8.5rem)] flex-col items-center justify-center text-center">
+          <ChameleonMascot state={mascotState} size={136} interactive className="mb-4" />
+
+          <h1 className="font-display mb-4 max-w-2xl text-4xl font-extrabold leading-[1.08] sm:text-6xl">
+            Your adaptive
+            <br />
+            web interface.
           </h1>
-          <p className="mb-8 max-w-xl text-sm sm:text-base" style={{ color: 'var(--text-muted)' }}>
-            Describe what you need in plain language or by voice. The interface adapts live around
-            your request.
+
+          <p
+            className="mb-9 max-w-md text-base leading-relaxed sm:text-lg"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            Describe what you need by text or voice. Chameleon builds a live, interactive interface
+            around it in seconds.
           </p>
 
-          <form onSubmit={handleSubmit} className="w-full max-w-[720px]">
+          <form onSubmit={handleSubmit} className="w-full max-w-[620px]">
             <div
-              className="flex items-center gap-2 rounded-2xl border p-2 shadow-sm transition-colors"
+              className="flex items-center gap-2 rounded-full border p-2 pl-5 transition-shadow"
               style={{
                 backgroundColor: 'var(--surface-card)',
                 borderColor: 'var(--border-strong)',
@@ -164,9 +193,9 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
                   setPrompt(event.target.value);
                   setInputMode('text');
                 }}
-                placeholder="Ask for places, emergency guidance, or a step-by-step plan..."
+                placeholder="Ask for hotels, emergency steps, or a checklist..."
                 aria-label="Describe what you need"
-                className="min-h-[48px] flex-1 bg-transparent px-3 text-base outline-none"
+                className="min-h-[48px] flex-1 bg-transparent text-base outline-none"
                 style={{ color: 'var(--text-main)' }}
               />
               <button
@@ -174,10 +203,9 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
                 onClick={handleVoiceClick}
                 aria-label={isListening ? 'Stop voice dictation' : 'Start voice dictation'}
                 aria-pressed={isListening}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition-colors"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-colors"
                 style={{
-                  borderColor: isListening ? 'var(--brand-primary)' : 'var(--border-subtle)',
-                  backgroundColor: isListening ? 'var(--brand-soft)' : 'transparent',
+                  backgroundColor: isListening ? 'var(--brand-soft)' : 'var(--surface-elevated)',
                   color: isListening ? 'var(--brand-primary)' : 'var(--text-muted)',
                 }}
               >
@@ -191,7 +219,7 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
                 type="submit"
                 disabled={!prompt.trim()}
                 aria-label="Generate interface"
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-opacity disabled:opacity-40"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-opacity disabled:opacity-35"
                 style={{
                   backgroundColor: 'var(--brand-primary)',
                   color: 'var(--brand-on-primary)',
@@ -205,10 +233,9 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
           {voiceNotice && (
             <p
               role="status"
-              className="mt-3 max-w-[720px] rounded-xl border px-3 py-2 text-xs"
+              className="mt-4 max-w-[620px] rounded-full px-4 py-2 text-xs font-medium"
               style={{
                 backgroundColor: 'var(--status-warn-bg)',
-                borderColor: 'var(--status-warn)',
                 color: 'var(--status-warn)',
               }}
             >
@@ -216,51 +243,46 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
             </p>
           )}
 
-          <div className="mt-6 flex max-w-[720px] flex-wrap justify-center gap-2">
-            {SAMPLE_PROMPTS.map((sample) => (
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+            {SAMPLE_PROMPTS.map(({ label, icon: Icon, prompt: sample }) => (
               <button
-                key={sample}
+                key={label}
                 type="button"
+                title={sample}
                 onClick={() => {
                   setPrompt(sample);
                   void executePrompt(sample, 'text');
                 }}
-                className="min-h-[44px] rounded-full border px-4 text-xs font-medium transition-colors hover:opacity-85"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-full px-4 text-sm font-medium transition-opacity hover:opacity-80"
                 style={{
-                  backgroundColor: 'var(--surface-card)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-muted)',
+                  backgroundColor: 'var(--surface-elevated)',
+                  color: 'var(--text-main)',
                 }}
               >
-                {sample}
+                <Icon className="h-4 w-4" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+                {label}
               </button>
             ))}
           </div>
 
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-4 text-xs" style={{ color: 'var(--text-muted)' }}>
-            <span className="inline-flex items-center gap-1.5">
-              <Cpu className="h-3.5 w-3.5" aria-hidden="true" />
-              Runtime:{' '}
-              <strong style={{ color: 'var(--text-main)' }}>
-                {activeConfig.provider === 'demo' ? 'Demo Mode (No Key)' : `${activeConfig.provider} (BYOK)`}
-              </strong>
-            </span>
-            <Link to="/settings" className="underline underline-offset-4 hover:opacity-80">
-              Connect BYOK key
+          <p className="mt-10 text-xs" style={{ color: 'var(--text-muted)' }}>
+            Running in{' '}
+            <strong style={{ color: 'var(--text-main)' }}>
+              {activeConfig.provider === 'demo' ? 'Demo Mode' : `${activeConfig.provider} (BYOK)`}
+            </strong>{' '}
+            ·{' '}
+            <Link to="/inspector" className="underline underline-offset-4 hover:opacity-80">
+              Open Agentic Web (WWAW 0.3)
             </Link>
-            <Link to="/inspector" className="inline-flex items-center gap-1 underline underline-offset-4 hover:opacity-80">
-              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-              WWAW Manifest
-            </Link>
-          </div>
+          </p>
         </div>
       ) : (
-        <div className="space-y-6">
+        <div className="space-y-6 pt-2">
           <div className="flex flex-wrap items-center gap-3">
-            <ChameleonMascot state={mascotState} size={48} className="shrink-0" />
+            <ChameleonMascot state={mascotState} size={48} interactive className="shrink-0" />
             <form onSubmit={handleSubmit} className="flex flex-1 items-center gap-2">
               <div
-                className="flex flex-1 items-center gap-2 rounded-2xl border p-1.5"
+                className="flex flex-1 items-center gap-2 rounded-full border p-1.5 pl-4"
                 style={{
                   backgroundColor: 'var(--surface-card)',
                   borderColor: 'var(--border-strong)',
@@ -275,14 +297,14 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
                   }}
                   placeholder="Refine or enter a new request..."
                   aria-label="Refine or enter a new request"
-                  className="min-h-[44px] flex-1 bg-transparent px-3 text-sm outline-none"
+                  className="min-h-[44px] flex-1 bg-transparent text-sm outline-none"
                   style={{ color: 'var(--text-main)' }}
                 />
                 <button
                   type="button"
                   onClick={handleVoiceClick}
                   aria-label={isListening ? 'Stop voice dictation' : 'Start voice dictation'}
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full"
                   style={{ color: isListening ? 'var(--brand-primary)' : 'var(--text-muted)' }}
                 >
                   {isListening ? (
@@ -295,7 +317,7 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
                   type="submit"
                   disabled={!prompt.trim() || isLoading}
                   aria-label="Submit request"
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl disabled:opacity-40"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full disabled:opacity-35"
                   style={{
                     backgroundColor: 'var(--brand-primary)',
                     color: 'var(--brand-on-primary)',
@@ -308,8 +330,8 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
             <button
               type="button"
               onClick={handleReset}
-              className="flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3 text-sm font-medium"
-              style={{ borderColor: 'var(--border-strong)', color: 'var(--text-main)' }}
+              className="flex min-h-[44px] items-center gap-1.5 rounded-full px-4 text-sm font-medium"
+              style={{ backgroundColor: 'var(--surface-elevated)', color: 'var(--text-main)' }}
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
               New
@@ -319,10 +341,9 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
           {voiceNotice && (
             <p
               role="status"
-              className="rounded-xl border px-4 py-3 text-sm"
+              className="rounded-2xl px-4 py-3 text-sm"
               style={{
                 backgroundColor: 'var(--status-warn-bg)',
-                borderColor: 'var(--status-warn)',
                 color: 'var(--status-warn)',
               }}
             >
@@ -351,7 +372,7 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
                 <button
                   type="button"
                   onClick={() => void executePrompt(lastSubmittedPrompt || prompt, 'text')}
-                  className="flex min-h-[44px] items-center gap-2 rounded-xl border px-4 text-sm font-semibold"
+                  className="flex min-h-[44px] items-center gap-2 rounded-full border px-4 text-sm font-semibold"
                   style={{ borderColor: 'var(--status-error)', color: 'var(--status-error)' }}
                 >
                   <RefreshCw className="h-4 w-4" aria-hidden="true" />
@@ -360,7 +381,7 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
                 <button
                   type="button"
                   onClick={() => void executePrompt(lastSubmittedPrompt || prompt, 'text', true)}
-                  className="flex min-h-[44px] items-center gap-2 rounded-xl px-4 text-sm font-semibold"
+                  className="flex min-h-[44px] items-center gap-2 rounded-full px-4 text-sm font-semibold"
                   style={{ backgroundColor: 'var(--brand-primary)', color: 'var(--brand-on-primary)' }}
                 >
                   Switch to Demo Mode
@@ -374,10 +395,9 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
           {!isLoading && result && (
             <div className="space-y-4">
               <div
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl px-4 py-2.5 text-xs"
                 style={{
-                  backgroundColor: 'var(--brand-soft)',
-                  borderColor: 'var(--border-subtle)',
+                  backgroundColor: 'var(--surface-elevated)',
                   color: 'var(--text-main)',
                 }}
               >
