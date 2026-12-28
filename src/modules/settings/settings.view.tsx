@@ -1,0 +1,219 @@
+import { useState, type FormEvent } from 'react';
+import { Eye, EyeOff, KeyRound, Moon, Shield, Sun, Trash2 } from 'lucide-react';
+import {
+  clearSessionCredentials,
+  getActiveRuntimeConfig,
+  PROVIDER_CATALOG,
+  saveRuntimeConfig,
+} from '../agent-runtime/agent-runtime.service.ts';
+import type { LlmProviderId } from '../agent-runtime/agent-runtime.types.ts';
+
+interface SettingsViewProps {
+  theme: 'light' | 'dark';
+  onToggleTheme: () => void;
+}
+
+export function SettingsView({ theme, onToggleTheme }: SettingsViewProps) {
+  const initial = getActiveRuntimeConfig();
+  const [provider, setProvider] = useState<LlmProviderId>(initial.provider);
+  const [model, setModel] = useState(initial.model);
+  const [apiKey, setApiKey] = useState(initial.apiKey);
+  const [showKey, setShowKey] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  const descriptor = PROVIDER_CATALOG.find((p) => p.id === provider) ?? PROVIDER_CATALOG[0];
+
+  const handleProviderChange = (nextId: LlmProviderId) => {
+    const nextDesc = PROVIDER_CATALOG.find((p) => p.id === nextId) ?? PROVIDER_CATALOG[0];
+    setProvider(nextId);
+    setModel(nextDesc.defaultModel);
+    if (!nextDesc.requiresKey) {
+      setApiKey('');
+    }
+    setStatusMessage(null);
+  };
+
+  const handleSave = (event: FormEvent) => {
+    event.preventDefault();
+    saveRuntimeConfig({ provider, model, apiKey });
+    setStatusMessage(`Saved runtime configuration for ${descriptor.label} in this browser session.`);
+  };
+
+  const handleClear = () => {
+    clearSessionCredentials();
+    setProvider('demo');
+    setModel('deterministic-v1');
+    setApiKey('');
+    setStatusMessage('Session BYOK credentials cleared. Reverted to Demo Mode.');
+  };
+
+  return (
+    <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-8 sm:px-6">
+      <div>
+        <h1 className="font-display text-2xl font-bold">BYOK Providers & Privacy Settings</h1>
+        <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
+          Connect your own LLM API key strictly inside your browser. Keys are stored in
+          sessionStorage only and are never sent to a Chameleon server or external peer sites.
+        </p>
+      </div>
+
+      <form
+        onSubmit={handleSave}
+        className="space-y-5 rounded-2xl border p-6"
+        style={{
+          backgroundColor: 'var(--surface-card)',
+          borderColor: 'var(--border-subtle)',
+          boxShadow: 'var(--shadow-card)',
+        }}
+      >
+        <div className="flex items-center gap-2">
+          <KeyRound className="h-5 w-5" style={{ color: 'var(--brand-primary)' }} aria-hidden="true" />
+          <h2 className="text-lg font-bold">Inference Engine</h2>
+        </div>
+
+        <div className="grid gap-3">
+          {PROVIDER_CATALOG.map((item) => {
+            const selected = item.id === provider;
+            return (
+              <label
+                key={item.id}
+                className="flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-sm"
+                style={{
+                  borderColor: selected ? 'var(--brand-primary)' : 'var(--border-subtle)',
+                  backgroundColor: selected ? 'var(--brand-soft)' : 'transparent',
+                }}
+              >
+                <input
+                  type="radio"
+                  name="provider"
+                  value={item.id}
+                  checked={selected}
+                  onChange={() => handleProviderChange(item.id)}
+                  className="mt-1"
+                />
+                <div>
+                  <p className="font-semibold">{item.label}</p>
+                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                    {item.description}
+                  </p>
+                </div>
+              </label>
+            );
+          })}
+        </div>
+
+        {provider !== 'demo' && (
+          <div className="space-y-4 border-t pt-4" style={{ borderColor: 'var(--border-subtle)' }}>
+            <div>
+              <label htmlFor="model-input" className="mb-1.5 block text-sm font-medium">
+                Model identifier
+              </label>
+              <input
+                id="model-input"
+                type="text"
+                value={model}
+                onChange={(event) => setModel(event.target.value)}
+                className="min-h-[44px] w-full rounded-xl border px-3 font-mono text-sm"
+                style={{
+                  borderColor: 'var(--border-strong)',
+                  backgroundColor: 'var(--surface-elevated)',
+                  color: 'var(--text-main)',
+                }}
+              />
+            </div>
+
+            {descriptor.requiresKey && (
+              <div>
+                <label htmlFor="api-key-input" className="mb-1.5 block text-sm font-medium">
+                  API Key (stored in sessionStorage only)
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    id="api-key-input"
+                    type={showKey ? 'text' : 'password'}
+                    value={apiKey}
+                    onChange={(event) => setApiKey(event.target.value)}
+                    placeholder="Paste your provider API key"
+                    autoComplete="off"
+                    className="min-h-[44px] flex-1 rounded-xl border px-3 font-mono text-sm"
+                    style={{
+                      borderColor: 'var(--border-strong)',
+                      backgroundColor: 'var(--surface-elevated)',
+                      color: 'var(--text-main)',
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowKey((prev) => !prev)}
+                    aria-label={showKey ? 'Hide API key' : 'Show API key'}
+                    className="flex h-11 w-11 items-center justify-center rounded-xl border"
+                    style={{ borderColor: 'var(--border-strong)', color: 'var(--text-main)' }}
+                  >
+                    {showKey ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {statusMessage && (
+          <p
+            role="status"
+            className="rounded-xl px-3 py-2 text-sm"
+            style={{ backgroundColor: 'var(--status-success-bg)', color: 'var(--status-success)' }}
+          >
+            {statusMessage}
+          </p>
+        )}
+
+        <div className="flex flex-wrap justify-between gap-3">
+          <button
+            type="button"
+            onClick={handleClear}
+            className="flex min-h-[44px] items-center gap-2 rounded-xl border px-4 text-sm font-medium"
+            style={{ borderColor: 'var(--border-strong)', color: 'var(--text-main)' }}
+          >
+            <Trash2 className="h-4 w-4" aria-hidden="true" />
+            Clear session keys
+          </button>
+          <button
+            type="submit"
+            className="min-h-[44px] rounded-xl px-5 text-sm font-semibold"
+            style={{ backgroundColor: 'var(--brand-primary)', color: 'var(--brand-on-primary)' }}
+          >
+            Save configuration
+          </button>
+        </div>
+      </form>
+
+      <section
+        className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-6"
+        style={{
+          backgroundColor: 'var(--surface-card)',
+          borderColor: 'var(--border-subtle)',
+          boxShadow: 'var(--shadow-card)',
+        }}
+      >
+        <div className="flex items-center gap-3">
+          <Shield className="h-5 w-5" style={{ color: 'var(--brand-primary)' }} aria-hidden="true" />
+          <div>
+            <h2 className="text-base font-bold">Appearance</h2>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              Switch between Light and Dark mode across all adaptive skins.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onToggleTheme}
+          className="flex min-h-[44px] items-center gap-2 rounded-xl border px-4 text-sm font-medium"
+          style={{ borderColor: 'var(--border-strong)', color: 'var(--text-main)' }}
+        >
+          {theme === 'light' ? <Moon className="h-4 w-4" aria-hidden="true" /> : <Sun className="h-4 w-4" aria-hidden="true" />}
+          {theme === 'light' ? 'Switch to Dark' : 'Switch to Light'}
+        </button>
+      </section>
+    </div>
+  );
+}

@@ -1,0 +1,51 @@
+{
+  "manifest_version": "0.3",
+  "site_name": "Chameleon Web",
+  "description": "Domain-agnostic Generative UI layer for the Open Agentic Web. Transforms natural-language text or voice requests into safe, Zod-validated interactive interfaces directly in the browser.",
+  "llm_router": {
+    "default_provider": "client_side_byok",
+    "default_fallback": "demo_deterministic",
+    "supported_providers": ["demo", "webllm", "openai", "gemini", "openrouter"]
+  },
+  "peer_policy": "restricted",
+  "require_user_consent": true,
+  "forward_visitor_credentials": false,
+  "allowed_peers": [],
+  "networks": [
+    {
+      "name": "chameleon_core",
+      "description": "Multi-agent browser runtime that classifies intent and urgency, dispatches specialists, and emits typed ChameleonUISchema payloads without raw HTML injection.",
+      "front_man": "chameleon_orchestrator",
+      "hocon": "networks/chameleon.network.json",
+      "capabilities": [
+        "intent_and_urgency_classification",
+        "generative_ui_composition",
+        "dual_places_and_media_lookup",
+        "interactive_webmcp_blocks"
+      ]
+    }
+  ],
+  "actions": {
+    "agentTools": [
+      {
+        "name": "compose_ui",
+        "description": "Returns a Zod-validated ChameleonUISchema JSON object for a natural-language request.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "prompt": {
+              "type": "string",
+              "description": "The visitor request in plain language."
+            },
+            "preferred_skin": {
+              "type": "string",
+              "enum": ["neutral", "explore", "procedure", "emergency"],
+              "description": "Optional adaptive visual skin hint."
+            }
+          },
+          "required": ["prompt"]
+        }
+      }
+    ]
+  }
+}
