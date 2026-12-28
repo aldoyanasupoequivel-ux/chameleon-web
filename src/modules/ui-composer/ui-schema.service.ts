@@ -264,6 +264,19 @@ export interface SchemaValidationResult {
   errors: string[];
 }
 
+export interface RejectedBlockInfo {
+  index: number;
+  id: string;
+  reasons: string[];
+}
+
+export interface ResilientSchemaResult {
+  success: boolean;
+  data: ChameleonUISchemaType | null;
+  rejectedBlocks: RejectedBlockInfo[];
+  errors: string[];
+}
+
 export function parseChameleonSchema(input: unknown): SchemaValidationResult {
   const result = ChameleonUISchema.safeParse(input);
   if (result.success) {
@@ -273,4 +286,62 @@ export function parseChameleonSchema(input: unknown): SchemaValidationResult {
     (issue) => `${issue.path.join('.') || 'root'}: ${issue.message}`,
   );
   return { success: false, data: null, errors };
+}
+
+export function parseChameleonSchemaResilient(input: unknown): ResilientSchemaResult {
+  const strict = parseChameleonSchema(input);
+  if (strict.success && strict.data) {
+    return { success: true, data: strict.data, rejectedBlocks: [], errors: [] };
+  }
+
+  if (!input || typeof input !== 'object' || !Array.isArray((input as { blocks?: unknown }).blocks)) {
+    return { success: false, data: null, rejectedBlocks: [], errors: strict.errors };
+  }
+
+  const raw = input as Record<string, unknown>;
+  const rawBlocks = raw.blocks as unknown[];
+  const validBlocks: ChameleonBlock[] = [];
+  const rejectedBlocks: RejectedBlockInfo[] = [];
+
+  rawBlocks.forEach((candidate, index) => {
+    const parsedBlock = ChameleonBlockSchema.safeParse(candidate);
+    if (parsedBlock.success) {
+      validBlocks.push(parsedBlock.data);
+    } else {
+      const candidateId =
+        candidate && typeof candidate === 'object' && typeof (candidate as { id?: unknown }).id === 'string'
+          ? (candidate as { id: string }).id
+          : `block_${index}`;
+      rejectedBlocks.push({
+        index,
+        id: candidateId,
+        reasons: parsedBlock.error.issues.map(
+          (issue) => `${issue.path.join('.') || 'block'}: ${issue.message}`,
+        ),
+      });
+    }
+  });
+
+  if (validBlocks.length === 0) {
+    return { success: false, data: null, rejectedBlocks, errors: strict.errors };
+  }
+
+  const envelope = ChameleonUISchema.safeParse({ ...raw, blocks: validBlocks });
+  if (!envelope.success) {
+    return {
+      success: false,
+      data: null,
+      rejectedBlocks,
+      errors: envelope.error.issues.map(
+        (issue) => `${issue.path.join('.') || 'root'}: ${issue.message}`,
+      ),
+    };
+  }
+
+  return {
+    success: true,
+    data: envelope.data,
+    rejectedBlocks,
+    errors: [],
+  };
 }

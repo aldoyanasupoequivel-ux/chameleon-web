@@ -19,6 +19,16 @@ import {
   saveRuntimeConfig,
 } from '../agent-runtime/agent-runtime.service.ts';
 import type { RuntimeTurnResult } from '../agent-runtime/agent-runtime.types.ts';
+import {
+  discoverPeerManifest,
+  extractPeerUrlFromPrompt,
+} from '../peer-network/peer-network.service.ts';
+import { PeerConsentModal } from '../peer-network/PeerConsentModal.view.tsx';
+import type {
+  PeerConsentRequest,
+  PeerConsentResolution,
+  PeerDiscoveryResult,
+} from '../peer-network/peer-network.types.ts';
 import type { AdaptiveSkin, MascotState } from '../ui-composer/ui-schema.service.ts';
 import { UiComposerSkeleton, UiComposerView } from '../ui-composer/ui-composer.view.tsx';
 import { PermissionModal } from './PermissionModal.view.tsx';
@@ -53,6 +63,8 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
   const [isListening, setIsListening] = useState(false);
   const [voiceModalOpen, setVoiceModalOpen] = useState(false);
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
+  const [peerRequest, setPeerRequest] = useState<PeerConsentRequest | null>(null);
+  const peerResolverRef = useRef<((res: PeerConsentResolution) => void) | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [result, setResult] = useState<RuntimeTurnResult | null>(null);
   const [lastSubmittedPrompt, setLastSubmittedPrompt] = useState('');
@@ -77,6 +89,18 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
           ? result.schema.mascot_state
           : 'idle';
 
+  const requestPeerConsent = (request: PeerConsentRequest): Promise<PeerConsentResolution> =>
+    new Promise((resolve) => {
+      peerResolverRef.current = resolve;
+      setPeerRequest(request);
+    });
+
+  const handleResolvePeerConsent = (resolution: PeerConsentResolution) => {
+    setPeerRequest(null);
+    peerResolverRef.current?.(resolution);
+    peerResolverRef.current = null;
+  };
+
   const executePrompt = async (
     textToRun: string,
     mode: 'text' | 'voice' = inputMode,
@@ -91,13 +115,27 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
     setIsLoading(true);
 
     try {
+      let peerDiscovery: PeerDiscoveryResult | null = null;
+      const detectedPeerUrl = extractPeerUrlFromPrompt(trimmed);
+      if (detectedPeerUrl) {
+        try {
+          peerDiscovery = await discoverPeerManifest(detectedPeerUrl, requestPeerConsent);
+        } catch (peerErr) {
+          setVoiceNotice(
+            isAppError(peerErr)
+              ? `${peerErr.message} Continuing with local providers.`
+              : 'Peer connection skipped. Continuing with local providers.',
+          );
+        }
+      }
+
       const override = forceDemo
         ? { provider: 'demo' as const, model: 'deterministic-v1', apiKey: '' }
         : undefined;
       if (forceDemo && override) {
         saveRuntimeConfig(override);
       }
-      const turn = await runAgentTurn(trimmed, mode, override);
+      const turn = await runAgentTurn(trimmed, mode, override, peerDiscovery);
       setResult(turn);
       onSkinChange(turn.skin);
     } catch (err) {
@@ -422,7 +460,10 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
 
               <h1 className="font-display text-2xl font-bold">{result.schema.session_title}</h1>
 
-              <UiComposerView schema={result.schema} />
+              <UiComposerView
+                schema={result.schema}
+                rejectedBlocks={result.rejectedBlocks}
+              />
 
               <div className="pt-2 text-xs" style={{ color: 'var(--text-muted)' }}>
                 {result.schema.sources.map((src) => (
@@ -442,6 +483,8 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
         onAllow={handleAllowVoice}
         onCancel={() => setVoiceModalOpen(false)}
       />
+
+      <PeerConsentModal request={peerRequest} onResolve={handleResolvePeerConsent} />
     </div>
   );
 }

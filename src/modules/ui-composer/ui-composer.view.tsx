@@ -15,7 +15,11 @@ import {
   Star,
   Timer,
 } from 'lucide-react';
-import type { ChameleonBlock, ChameleonUISchemaType } from './ui-schema.service.ts';
+import type {
+  ChameleonBlock,
+  ChameleonUISchemaType,
+  RejectedBlockInfo,
+} from './ui-schema.service.ts';
 
 interface BlockBoundaryState {
   hasError: boolean;
@@ -115,7 +119,7 @@ function EmergencyBannerBlock({ block }: { block: Extract<ChameleonBlock, { type
               <div className="flex gap-2">
                 <a
                   href={`tel:${contact.phone.replace(/\s+/g, '')}`}
-                  className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg px-3 text-sm font-semibold"
+                  className="flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold"
                   style={{ backgroundColor: 'var(--status-error)', color: '#ffffff' }}
                 >
                   <Phone className="h-4 w-4" aria-hidden="true" />
@@ -124,7 +128,7 @@ function EmergencyBannerBlock({ block }: { block: Extract<ChameleonBlock, { type
                 <button
                   type="button"
                   onClick={() => void handleCopy(contact.phone)}
-                  className="flex min-h-[44px] items-center justify-center rounded-lg border px-3 text-sm"
+                  className="flex min-h-[52px] min-w-[52px] items-center justify-center rounded-xl border px-3 text-sm"
                   style={{ borderColor: 'var(--border-strong)', color: 'var(--text-main)' }}
                   aria-label={`Copy ${contact.phone}`}
                 >
@@ -583,12 +587,88 @@ export function UiComposerSkeleton() {
   );
 }
 
-export function UiComposerView({ schema }: { schema: ChameleonUISchemaType }) {
+export function orderBlocksForSkin(schema: ChameleonUISchemaType): ChameleonBlock[] {
+  if (schema.skin !== 'emergency') {
+    return schema.blocks;
+  }
+  const banners = schema.blocks.filter((b) => b.type === 'emergency_banner');
+  const rest = schema.blocks.filter((b) => b.type !== 'emergency_banner');
+  return [...banners, ...rest];
+}
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    : false;
+}
+
+interface UiComposerViewProps {
+  schema: ChameleonUISchemaType;
+  progressive?: boolean;
+  rejectedBlocks?: RejectedBlockInfo[];
+}
+
+export function UiComposerView({
+  schema,
+  progressive = true,
+  rejectedBlocks = [],
+}: UiComposerViewProps) {
+  const orderedBlocks = orderBlocksForSkin(schema);
+  const immediate = !progressive || schema.skin === 'emergency' || prefersReducedMotion();
+  const [visibleCount, setVisibleCount] = useState(immediate ? orderedBlocks.length : 1);
+
+  useEffect(() => {
+    if (immediate) {
+      setVisibleCount(orderedBlocks.length);
+      return;
+    }
+    setVisibleCount(1);
+    if (orderedBlocks.length <= 1) return;
+
+    const timer = window.setInterval(() => {
+      setVisibleCount((prev) => {
+        if (prev >= orderedBlocks.length) {
+          window.clearInterval(timer);
+          return prev;
+        }
+        return prev + 1;
+      });
+    }, 90);
+
+    return () => window.clearInterval(timer);
+  }, [schema, orderedBlocks.length, immediate]);
+
   return (
-    <div className="space-y-5">
-      {schema.blocks.map((block) => (
+    <div className="space-y-5" aria-live={schema.skin === 'emergency' ? 'assertive' : 'polite'}>
+      {rejectedBlocks.length > 0 && (
+        <div
+          role="status"
+          className="rounded-2xl border px-4 py-3 text-xs"
+          style={{
+            backgroundColor: 'var(--status-warn-bg)',
+            borderColor: 'var(--status-warn)',
+            color: 'var(--status-warn)',
+          }}
+        >
+          Filtered {rejectedBlocks.length} unsafe or malformed block(s) during Zod validation.
+          Details are available in WWAW Inspector.
+        </div>
+      )}
+
+      {orderedBlocks.map((block, index) => (
         <BlockErrorBoundary key={block.id} blockId={block.id}>
-          {renderBlock(block)}
+          {index < visibleCount ? (
+            renderBlock(block)
+          ) : (
+            <div
+              aria-busy="true"
+              className="h-32 animate-pulse rounded-2xl border"
+              style={{
+                backgroundColor: 'var(--surface-card)',
+                borderColor: 'var(--border-subtle)',
+              }}
+            />
+          )}
         </BlockErrorBoundary>
       ))}
     </div>
