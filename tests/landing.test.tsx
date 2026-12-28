@@ -39,7 +39,7 @@ describe('Minimalist Chameleon Landing (HU-04)', () => {
   it('shifts the interactive chameleon color when tapped', () => {
     renderLanding();
     const mascotButton = screen.getByRole('button', { name: /shift chameleon color/i });
-    const body = mascotButton.querySelector('path[fill-opacity]');
+    const body = mascotButton.querySelector('path[fill]');
     const before = body?.getAttribute('fill');
     fireEvent.click(mascotButton);
     expect(body?.getAttribute('fill')).not.toBe(before);

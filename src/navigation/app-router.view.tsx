@@ -8,15 +8,14 @@ import { LandingView } from '../modules/landing/landing.view.tsx';
 import { SettingsView } from '../modules/settings/settings.view.tsx';
 import type { AdaptiveSkin } from '../modules/ui-composer/ui-schema.service.ts';
 
-const NAV_ITEMS = [
+const NAV_LINKS = [
   { to: '/', label: 'Home' },
   { to: '/history', label: 'History' },
-  { to: '/settings', label: 'Settings' },
-  { to: '/inspector', label: 'Inspector' },
+  { to: '/inspector', label: 'WWAW Inspector' },
 ];
 
 export function AppRouterView() {
-  const [theme, setTheme] = useState<'light' | 'dark'>('dark');
+  const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [skin, setSkin] = useState<AdaptiveSkin>('neutral');
 
   useEffect(() => {
@@ -35,43 +34,51 @@ export function AppRouterView() {
     <BrowserRouter>
       <div className="flex min-h-screen flex-col">
         <header
-          className="sticky top-0 z-30 border-b backdrop-blur"
+          className="sticky top-0 z-30 backdrop-blur-md"
           style={{
-            backgroundColor: 'color-mix(in srgb, var(--bg-app) 88%, transparent)',
-            borderColor: 'var(--border-subtle)',
+            backgroundColor: 'color-mix(in srgb, var(--bg-app) 90%, transparent)',
           }}
         >
-          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2 sm:px-6">
-            <NavLink to="/" className="flex min-h-[44px] items-center gap-2 font-display text-sm font-bold">
-              <ChameleonMascot state={skin === 'emergency' ? 'emergency' : 'idle'} size={28} />
-              <span className="hidden sm:inline">Chameleon Web</span>
-            </NavLink>
+          <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
+            <div className="flex items-center gap-7">
+              <NavLink
+                to="/"
+                className="flex min-h-[44px] items-center gap-2.5 font-display text-base font-bold"
+                style={{ color: 'var(--text-main)' }}
+              >
+                <ChameleonMascot state={skin === 'emergency' ? 'emergency' : 'idle'} size={30} />
+                <span>Chameleon</span>
+              </NavLink>
 
-            <nav aria-label="Primary navigation" className="flex items-center gap-1">
-              {NAV_ITEMS.map((item) => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  end={item.to === '/'}
-                  className={({ isActive }) =>
-                    `flex min-h-[44px] items-center rounded-xl px-2.5 text-xs font-medium transition-colors sm:px-3 sm:text-sm ${
-                      isActive ? 'font-semibold' : 'opacity-80 hover:opacity-100'
-                    }`
-                  }
-                  style={({ isActive }) => ({
-                    backgroundColor: isActive ? 'var(--brand-soft)' : 'transparent',
-                    color: isActive ? 'var(--brand-primary)' : 'var(--text-main)',
-                  })}
-                >
-                  {item.label}
-                </NavLink>
-              ))}
+              <nav aria-label="Primary navigation" className="hidden items-center gap-1 sm:flex">
+                {NAV_LINKS.map((item) => (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.to === '/'}
+                    className={({ isActive }) =>
+                      `flex min-h-[40px] items-center rounded-full px-3.5 text-sm font-medium transition-opacity ${
+                        isActive ? 'opacity-100' : 'opacity-65 hover:opacity-100'
+                      }`
+                    }
+                    style={{ color: 'var(--text-main)' }}
+                  >
+                    {item.label}
+                  </NavLink>
+                ))}
+              </nav>
+            </div>
+
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={toggleTheme}
                 aria-label={theme === 'light' ? 'Enable dark theme' : 'Enable light theme'}
-                className="ml-1 flex h-11 w-11 items-center justify-center rounded-xl border"
-                style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-main)' }}
+                className="flex h-11 w-11 items-center justify-center rounded-full transition-opacity hover:opacity-80"
+                style={{
+                  backgroundColor: 'var(--surface-elevated)',
+                  color: 'var(--text-main)',
+                }}
               >
                 {theme === 'light' ? (
                   <Moon className="h-4 w-4" aria-hidden="true" />
@@ -79,7 +86,18 @@ export function AppRouterView() {
                   <Sun className="h-4 w-4" aria-hidden="true" />
                 )}
               </button>
-            </nav>
+
+              <NavLink
+                to="/settings"
+                className="flex min-h-[44px] items-center rounded-full px-5 text-sm font-semibold transition-opacity hover:opacity-90"
+                style={{
+                  backgroundColor: 'var(--brand-primary)',
+                  color: 'var(--brand-on-primary)',
+                }}
+              >
+                Connect API
+              </NavLink>
+            </div>
           </div>
         </header>
 
