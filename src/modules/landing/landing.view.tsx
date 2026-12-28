@@ -1,6 +1,19 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertCircle, ArrowUp, Cpu, Mic, MicOff, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowUp,
+  ChevronRight,
+  Compass,
+  Cpu,
+  ListChecks,
+  Mic,
+  MicOff,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Siren,
+} from 'lucide-react';
 import { ChameleonMascot } from '../../assets/ChameleonMascot.tsx';
 import { isAppError } from '../../core/errors.ts';
 import {
@@ -15,10 +28,24 @@ import { PermissionModal } from './PermissionModal.view.tsx';
 import { isSpeechSupported, startVoiceCapture } from './speech.service.ts';
 
 const SAMPLE_PROMPTS = [
-  'Find hotels near the historic center of Ayacucho',
-  'The first floor is flooded and there are loose electrical cables',
-  'Checklist and cost estimate for a neighborhood store license',
+  { label: 'Explore', icon: Compass, prompt: 'Find hotels near the historic center of Ayacucho' },
+  { label: 'Urgent', icon: Siren, prompt: 'The first floor is flooded and there are loose electrical cables' },
+  { label: 'Plan', icon: ListChecks, prompt: 'Checklist and cost estimate for a neighborhood store license' },
 ];
+
+function Crosshair({ className }: { className: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`pointer-events-none absolute hidden h-11 w-11 items-center justify-center rounded-full border lg:flex ${className}`}
+      style={{ borderColor: 'var(--border-strong)' }}
+    >
+      <svg width="14" height="14" viewBox="0 0 14 14">
+        <path d="M7 0v14M0 7h14" stroke="var(--brand-primary)" strokeWidth="1.6" />
+      </svg>
+    </span>
+  );
+}
 
 interface LandingViewProps {
   onSkinChange: (skin: AdaptiveSkin) => void;
@@ -138,25 +165,50 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
   return (
     <div className="mx-auto w-full max-w-5xl px-4 pb-16 pt-6 sm:px-6">
       {!isActive ? (
-        <div className="flex min-h-[calc(100vh-10rem)] flex-col items-center justify-center text-center">
-          <ChameleonMascot state={mascotState} size={112} className="mb-5" />
-          <h1 className="font-display mb-2 text-3xl font-extrabold tracking-tight sm:text-4xl">
-            Chameleon Web
+        <div className="relative flex min-h-[calc(100vh-10rem)] flex-col items-center justify-center text-center">
+          <div aria-hidden="true" className="grid-canvas pointer-events-none fixed inset-0 z-0" />
+          <span aria-hidden="true" className="bracket-label absolute left-0 top-4 hidden lg:block">[ WWAW 0.3 ]</span>
+          <span aria-hidden="true" className="bracket-label absolute right-0 top-4 hidden lg:block">[ Generative UI ]</span>
+          <span aria-hidden="true" className="bracket-label absolute bottom-4 left-0 hidden lg:block">[ .JSON ]</span>
+          <span aria-hidden="true" className="bracket-label absolute bottom-4 right-0 hidden lg:block">[ Zod Safe ]</span>
+          <Crosshair className="left-[12%] top-[14%]" />
+          <Crosshair className="right-[12%] top-[14%]" />
+
+          <div className="relative z-10 flex w-full flex-col items-center">
+          <ChameleonMascot state={mascotState} size={120} interactive className="mb-2" />
+          <span className="bracket-label mb-6">[ tap the chameleon ]</span>
+
+          <Link
+            to="/inspector"
+            className="mb-6 inline-flex min-h-[36px] items-center gap-2 rounded-full border px-3.5 text-xs font-medium transition-opacity hover:opacity-85"
+            style={{ borderColor: 'var(--border-strong)', backgroundColor: 'var(--surface-card)' }}
+          >
+            <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: 'var(--brand-primary)' }} />
+            Built for the Open Agentic Web
+            <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </Link>
+
+          <h1 className="font-display mb-4 max-w-3xl text-4xl font-extrabold leading-[1.05] sm:text-6xl">
+            The web that adapts to{' '}
+            <span style={{ color: 'var(--brand-primary)', transition: 'color var(--transition-skin)' }}>
+              what you need
+            </span>
           </h1>
-          <p className="mb-8 max-w-xl text-sm sm:text-base" style={{ color: 'var(--text-muted)' }}>
-            Describe what you need in plain language or by voice. The interface adapts live around
-            your request.
+          <p className="mb-9 max-w-xl text-sm sm:text-base" style={{ color: 'var(--text-muted)' }}>
+            Describe your need by text or voice. Chameleon Web composes a live, safe interface around
+            it in seconds. Browser-native and open source.
           </p>
 
-          <form onSubmit={handleSubmit} className="w-full max-w-[720px]">
+          <form onSubmit={handleSubmit} className="w-full max-w-[680px]">
             <div
-              className="flex items-center gap-2 rounded-2xl border p-2 shadow-sm transition-colors"
+              className="overflow-hidden rounded-2xl border text-left"
               style={{
                 backgroundColor: 'var(--surface-card)',
                 borderColor: 'var(--border-strong)',
                 boxShadow: 'var(--shadow-card)',
               }}
             >
+            <div className="flex items-center gap-2 border-b p-2" style={{ borderColor: 'var(--border-subtle)' }}>
               <input
                 type="text"
                 value={prompt}
@@ -200,6 +252,26 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
                 <ArrowUp className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
+            <div className="flex flex-wrap items-center gap-1.5 p-2">
+              {SAMPLE_PROMPTS.map(({ label, icon: Icon, prompt: sample }) => (
+                <button
+                  key={label}
+                  type="button"
+                  title={sample}
+                  onClick={() => {
+                    setPrompt(sample);
+                    void executePrompt(sample, 'text');
+                  }}
+                  className="inline-flex min-h-[40px] items-center gap-2 rounded-lg px-3 text-xs font-medium transition-colors hover:opacity-90"
+                  style={{ backgroundColor: 'var(--surface-elevated)', color: 'var(--text-main)' }}
+                >
+                  <Icon className="h-3.5 w-3.5" style={{ color: 'var(--brand-primary)' }} aria-hidden="true" />
+                  {label}
+                </button>
+              ))}
+              <span className="bracket-label ml-auto hidden pr-2 sm:inline">try a sample</span>
+            </div>
+            </div>
           </form>
 
           {voiceNotice && (
@@ -216,28 +288,7 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
             </p>
           )}
 
-          <div className="mt-6 flex max-w-[720px] flex-wrap justify-center gap-2">
-            {SAMPLE_PROMPTS.map((sample) => (
-              <button
-                key={sample}
-                type="button"
-                onClick={() => {
-                  setPrompt(sample);
-                  void executePrompt(sample, 'text');
-                }}
-                className="min-h-[44px] rounded-full border px-4 text-xs font-medium transition-colors hover:opacity-85"
-                style={{
-                  backgroundColor: 'var(--surface-card)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-muted)',
-                }}
-              >
-                {sample}
-              </button>
-            ))}
-          </div>
-
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-4 text-xs" style={{ color: 'var(--text-muted)' }}>
+          <div className="font-mono mt-8 flex flex-wrap items-center justify-center gap-4 text-xs" style={{ color: 'var(--text-muted)' }}>
             <span className="inline-flex items-center gap-1.5">
               <Cpu className="h-3.5 w-3.5" aria-hidden="true" />
               Runtime:{' '}
@@ -252,6 +303,7 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
               <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
               WWAW Manifest
             </Link>
+          </div>
           </div>
         </div>
       ) : (

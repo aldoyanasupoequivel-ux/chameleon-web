@@ -16,7 +16,7 @@ const NAV_ITEMS = [
 ];
 
 export function AppRouterView() {
-  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [theme, setTheme] = useState<'light' | 'dark'>('dark');
   const [skin, setSkin] = useState<AdaptiveSkin>('neutral');
 
   useEffect(() => {
