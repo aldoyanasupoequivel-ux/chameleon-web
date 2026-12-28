@@ -1,4 +1,4 @@
-import { Component, useEffect, useState, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import {
   AlertTriangle,
   Calculator,
@@ -15,11 +15,17 @@ import {
   Star,
   Timer,
 } from 'lucide-react';
+import { publishWebMcpEvent } from '../../core/webmcp.service.ts';
+import { PlaceDetailModal } from './PlaceDetailModal.view.tsx';
 import type {
   ChameleonBlock,
   ChameleonUISchemaType,
   RejectedBlockInfo,
 } from './ui-schema.service.ts';
+
+const LazyLeafletMap = lazy(() =>
+  import('./LeafletMap.view.tsx').then((mod) => ({ default: mod.LeafletMapView })),
+);
 
 interface BlockBoundaryState {
   hasError: boolean;
@@ -119,6 +125,11 @@ function EmergencyBannerBlock({ block }: { block: Extract<ChameleonBlock, { type
               <div className="flex gap-2">
                 <a
                   href={`tel:${contact.phone.replace(/\s+/g, '')}`}
+                  onClick={() =>
+                    publishWebMcpEvent('emergency_contact_clicked', block.id, {
+                      phone: contact.phone,
+                    })
+                  }
                   className="flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold"
                   style={{ backgroundColor: 'var(--status-error)', color: '#ffffff' }}
                 >
@@ -147,10 +158,18 @@ function EmergencyBannerBlock({ block }: { block: Extract<ChameleonBlock, { type
   );
 }
 
-function PlaceGridBlock({ block }: { block: Extract<ChameleonBlock, { type: 'place_grid' }> }) {
+type PlaceItem = Extract<ChameleonBlock, { type: 'place_grid' }>['props']['items'][number];
+
+function PlaceGridBlock({
+  block,
+  onSelectPlace,
+}: {
+  block: Extract<ChameleonBlock, { type: 'place_grid' }>;
+  onSelectPlace: (item: PlaceItem) => void;
+}) {
   return (
     <section
-      className="rounded-2xl border p-5"
+      className="rounded-3xl border p-5"
       style={{
         backgroundColor: 'var(--surface-card)',
         borderColor: 'var(--border-subtle)',
@@ -162,52 +181,54 @@ function PlaceGridBlock({ block }: { block: Extract<ChameleonBlock, { type: 'pla
         {block.props.items.map((item) => (
           <article
             key={item.id}
-            className="overflow-hidden rounded-xl border"
+            className="overflow-hidden rounded-2xl border transition-opacity hover:opacity-95"
             style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--surface-elevated)' }}
           >
-            {item.photo_url ? (
-              <img
-                src={item.photo_url}
-                alt={item.name}
-                loading="lazy"
-                className="aspect-[16/10] w-full object-cover"
-              />
-            ) : (
-              <div
-                className="flex aspect-[16/10] w-full items-center justify-center"
-                style={{ backgroundColor: 'var(--brand-soft)', color: 'var(--brand-primary)' }}
-              >
-                <MapPin className="h-8 w-8" aria-hidden="true" />
-              </div>
-            )}
-            <div className="space-y-1.5 p-4">
-              <div className="flex items-start justify-between gap-2">
-                <h3 className="text-base font-semibold">{item.name}</h3>
-                {item.rating !== null && (
-                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold" style={{ backgroundColor: 'var(--brand-soft)', color: 'var(--brand-primary)' }}>
-                    <Star className="h-3.5 w-3.5" aria-hidden="true" />
-                    {item.rating.toFixed(1)}
-                    {item.review_count !== null ? ` (${item.review_count})` : ''}
-                  </span>
-                )}
-              </div>
-              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-                {item.address}
-              </p>
-              {item.phone && (
-                <a
-                  href={`tel:${item.phone.replace(/\s+/g, '')}`}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-medium"
-                  style={{ color: 'var(--brand-primary)' }}
+            <button
+              type="button"
+              onClick={() => {
+                publishWebMcpEvent('place_selected', block.id, { placeId: item.id });
+                onSelectPlace(item);
+              }}
+              className="block w-full text-left"
+            >
+              {item.photo_url ? (
+                <img
+                  src={item.photo_url}
+                  alt={item.name}
+                  loading="lazy"
+                  className="aspect-[16/10] w-full object-cover"
+                />
+              ) : (
+                <div
+                  className="flex aspect-[16/10] w-full items-center justify-center"
+                  style={{ backgroundColor: 'var(--brand-soft)', color: 'var(--brand-primary)' }}
                 >
-                  <Phone className="h-4 w-4" aria-hidden="true" />
-                  {item.phone}
-                </a>
+                  <MapPin className="h-8 w-8" aria-hidden="true" />
+                </div>
               )}
-              <p className="pt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
-                Source: {item.source_label}
-              </p>
-            </div>
+              <div className="space-y-1.5 p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="text-base font-semibold">{item.name}</h3>
+                  {item.rating !== null && (
+                    <span
+                      className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold"
+                      style={{ backgroundColor: 'var(--brand-soft)', color: 'var(--brand-primary)' }}
+                    >
+                      <Star className="h-3.5 w-3.5" aria-hidden="true" />
+                      {item.rating.toFixed(1)}
+                      {item.review_count !== null ? ` (${item.review_count})` : ''}
+                    </span>
+                  )}
+                </div>
+                <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
+                  {item.address}
+                </p>
+                <p className="pt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
+                  Source: {item.source_label} · Tap for details
+                </p>
+              </div>
+            </button>
           </article>
         ))}
       </div>
@@ -215,10 +236,18 @@ function PlaceGridBlock({ block }: { block: Extract<ChameleonBlock, { type: 'pla
   );
 }
 
-function InteractiveMapPreviewBlock({ block }: { block: Extract<ChameleonBlock, { type: 'interactive_map' }> }) {
+function InteractiveMapBlock({
+  block,
+  onSelectMarker,
+}: {
+  block: Extract<ChameleonBlock, { type: 'interactive_map' }>;
+  onSelectMarker: (markerId: string) => void;
+}) {
+  const isJsdom = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent);
+
   return (
     <section
-      className="rounded-2xl border p-5"
+      className="rounded-3xl border p-5"
       style={{
         backgroundColor: 'var(--surface-card)',
         borderColor: 'var(--border-subtle)',
@@ -228,39 +257,54 @@ function InteractiveMapPreviewBlock({ block }: { block: Extract<ChameleonBlock, 
       <div className="mb-3 flex items-center justify-between gap-2">
         <h2 className="text-lg font-bold">{block.title}</h2>
         <span className="font-mono text-xs" style={{ color: 'var(--text-muted)' }}>
-          {block.props.center.lat.toFixed(4)}, {block.props.center.lng.toFixed(4)} (z{block.props.zoom})
+          {block.props.center.lat.toFixed(4)}, {block.props.center.lng.toFixed(4)}
         </span>
       </div>
-      <div
-        className="rounded-xl border p-4"
-        style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--brand-soft)' }}
-      >
-        <p className="mb-3 text-sm" style={{ color: 'var(--text-main)' }}>
-          Interactive Leaflet/OpenStreetMap tiles mount here in Sprint 3. Markers prepared:
-        </p>
-        <ul className="space-y-2 text-sm">
-          {block.props.markers.map((marker) => (
-            <li key={marker.id} className="flex items-center gap-2">
-              <MapPin className="h-4 w-4 shrink-0" style={{ color: 'var(--brand-primary)' }} aria-hidden="true" />
-              <span className="font-medium">{marker.label}</span>
-              <span className="font-mono text-xs" style={{ color: 'var(--text-muted)' }}>
-                ({marker.lat.toFixed(4)}, {marker.lng.toFixed(4)})
-              </span>
-            </li>
-          ))}
-        </ul>
-      </div>
+      {!isJsdom ? (
+        <Suspense
+          fallback={
+            <div
+              className="flex h-72 items-center justify-center rounded-2xl border text-sm"
+              style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--surface-elevated)' }}
+            >
+              Loading OpenStreetMap...
+            </div>
+          }
+        >
+          <LazyLeafletMap
+            center={block.props.center}
+            zoom={block.props.zoom}
+            markers={block.props.markers}
+            onSelectMarker={onSelectMarker}
+          />
+        </Suspense>
+      ) : (
+        <div
+          className="rounded-2xl border p-4 text-sm"
+          style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--surface-elevated)' }}
+        >
+          Map markers ({block.props.markers.length})
+        </div>
+      )}
     </section>
   );
 }
 
-function ActionChecklistBlock({ block }: { block: Extract<ChameleonBlock, { type: 'action_checklist' }> }) {
-  const [checkedIds, setCheckedIds] = useState<string[]>([]);
+function ActionChecklistBlock({
+  block,
+  initialChecked,
+}: {
+  block: Extract<ChameleonBlock, { type: 'action_checklist' }>;
+  initialChecked?: string[];
+}) {
+  const [checkedIds, setCheckedIds] = useState<string[]>(initialChecked ?? []);
 
   const toggle = (id: string) => {
-    setCheckedIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
-    );
+    setCheckedIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id];
+      publishWebMcpEvent('checklist_updated', block.id, { checkedIds: next });
+      return next;
+    });
   };
 
   const progress = Math.round((checkedIds.length / block.props.items.length) * 100);
@@ -320,10 +364,17 @@ function ActionChecklistBlock({ block }: { block: Extract<ChameleonBlock, { type
   );
 }
 
-function CostCalculatorBlock({ block }: { block: Extract<ChameleonBlock, { type: 'cost_calculator' }> }) {
-  const [quantities, setQuantities] = useState<Record<string, number>>(() =>
-    Object.fromEntries(block.props.fields.map((field) => [field.id, field.quantity])),
-  );
+function CostCalculatorBlock({
+  block,
+  initialQuantities,
+}: {
+  block: Extract<ChameleonBlock, { type: 'cost_calculator' }>;
+  initialQuantities?: Record<string, number>;
+}) {
+  const [quantities, setQuantities] = useState<Record<string, number>>(() => ({
+    ...Object.fromEntries(block.props.fields.map((field) => [field.id, field.quantity])),
+    ...(initialQuantities ?? {}),
+  }));
 
   const total = block.props.fields.reduce(
     (sum, field) => sum + field.unit_value * (quantities[field.id] ?? field.quantity),
@@ -367,7 +418,11 @@ function CostCalculatorBlock({ block }: { block: Extract<ChameleonBlock, { type:
                   aria-label={`Quantity for ${field.label}`}
                   onChange={(event) => {
                     const next = Math.max(field.min, Math.min(field.max, Number(event.target.value) || 0));
-                    setQuantities((prev) => ({ ...prev, [field.id]: next }));
+                    setQuantities((prev) => {
+                      const updated = { ...prev, [field.id]: next };
+                      publishWebMcpEvent('calculator_updated', block.id, { quantities: updated });
+                      return updated;
+                    });
                   }}
                   className="min-h-[44px] w-20 rounded-lg border px-2 text-right font-mono tabular-nums"
                   style={{
@@ -478,6 +533,7 @@ function DownloadCardBlock({ block }: { block: Extract<ChameleonBlock, { type: '
     anchor.download = block.props.filename;
     anchor.click();
     URL.revokeObjectURL(url);
+    publishWebMcpEvent('document_exported', block.id, { filename: block.props.filename });
   };
 
   return (
@@ -545,18 +601,38 @@ function SummaryCardBlock({ block }: { block: Extract<ChameleonBlock, { type: 's
   );
 }
 
-function renderBlock(block: ChameleonBlock) {
+function renderBlock(
+  block: ChameleonBlock,
+  initialBlockStates: Record<string, unknown>,
+  onSelectPlace: (item: PlaceItem) => void,
+  onSelectMarker: (markerId: string) => void,
+) {
+  const saved = initialBlockStates[block.id] as Record<string, unknown> | undefined;
   switch (block.type) {
     case 'emergency_banner':
       return <EmergencyBannerBlock block={block} />;
     case 'place_grid':
-      return <PlaceGridBlock block={block} />;
+      return <PlaceGridBlock block={block} onSelectPlace={onSelectPlace} />;
     case 'interactive_map':
-      return <InteractiveMapPreviewBlock block={block} />;
+      return <InteractiveMapBlock block={block} onSelectMarker={onSelectMarker} />;
     case 'action_checklist':
-      return <ActionChecklistBlock block={block} />;
+      return (
+        <ActionChecklistBlock
+          block={block}
+          initialChecked={Array.isArray(saved?.checkedIds) ? (saved.checkedIds as string[]) : undefined}
+        />
+      );
     case 'cost_calculator':
-      return <CostCalculatorBlock block={block} />;
+      return (
+        <CostCalculatorBlock
+          block={block}
+          initialQuantities={
+            saved?.quantities && typeof saved.quantities === 'object'
+              ? (saved.quantities as Record<string, number>)
+              : undefined
+          }
+        />
+      );
     case 'countdown_timer':
       return <CountdownTimerBlock block={block} />;
     case 'download_card':
@@ -606,16 +682,35 @@ interface UiComposerViewProps {
   schema: ChameleonUISchemaType;
   progressive?: boolean;
   rejectedBlocks?: RejectedBlockInfo[];
+  initialBlockStates?: Record<string, unknown>;
 }
 
 export function UiComposerView({
   schema,
   progressive = true,
   rejectedBlocks = [],
+  initialBlockStates = {},
 }: UiComposerViewProps) {
   const orderedBlocks = orderBlocksForSkin(schema);
   const immediate = !progressive || schema.skin === 'emergency' || prefersReducedMotion();
   const [visibleCount, setVisibleCount] = useState(immediate ? orderedBlocks.length : 1);
+  const [selectedPlace, setSelectedPlace] = useState<PlaceItem | null>(null);
+
+  const allPlaces = orderedBlocks
+    .filter((b): b is Extract<ChameleonBlock, { type: 'place_grid' }> => b.type === 'place_grid')
+    .flatMap((b) => b.props.items);
+  const allMarkers = orderedBlocks
+    .filter((b): b is Extract<ChameleonBlock, { type: 'interactive_map' }> => b.type === 'interactive_map')
+    .flatMap((b) => b.props.markers);
+
+  const handleSelectMarker = (markerId: string) => {
+    const found = allPlaces.find((p) => p.id === markerId);
+    if (found) setSelectedPlace(found);
+  };
+
+  const selectedCoords = selectedPlace
+    ? allMarkers.find((m) => m.id === selectedPlace.id) ?? null
+    : null;
 
   useEffect(() => {
     if (immediate) {
@@ -658,7 +753,7 @@ export function UiComposerView({
       {orderedBlocks.map((block, index) => (
         <BlockErrorBoundary key={block.id} blockId={block.id}>
           {index < visibleCount ? (
-            renderBlock(block)
+            renderBlock(block, initialBlockStates, setSelectedPlace, handleSelectMarker)
           ) : (
             <div
               aria-busy="true"
@@ -671,6 +766,12 @@ export function UiComposerView({
           )}
         </BlockErrorBoundary>
       ))}
+
+      <PlaceDetailModal
+        place={selectedPlace}
+        coords={selectedCoords}
+        onClose={() => setSelectedPlace(null)}
+      />
     </div>
   );
 }

@@ -6,6 +6,7 @@ import {
   type ChameleonUISchemaType,
   type RejectedBlockInfo,
 } from '../ui-composer/ui-schema.service.ts';
+import { lookupPlacesDual } from '../data-connectors/places.service.ts';
 import type { PeerDiscoveryResult } from '../peer-network/peer-network.types.ts';
 import type {
   AgentTraceStep,
@@ -211,6 +212,59 @@ export async function loadAgentNetwork(networkPath = '/networks/chameleon.networ
     throw new AppError('VALIDATION_ERROR', `Failed to load agent network definition (HTTP ${response.status}).`);
   }
   return (await response.json()) as WWAWNetworkDefinition;
+}
+
+async function buildDemoExploreSchema(prompt: string): Promise<ChameleonUISchemaType> {
+  const cleanPrompt = prompt.trim().slice(0, 120);
+  const lookup = await lookupPlacesDual(cleanPrompt);
+
+  return {
+    schema_version: '1.0',
+    session_title: `Explore: ${cleanPrompt}`,
+    skin: 'explore',
+    mascot_state: 'ready',
+    sources: [
+      {
+        name: lookup.sourceName,
+        mode: lookup.sourceMode,
+        attribution: lookup.attribution,
+      },
+    ],
+    blocks: [
+      {
+        id: 'blk_map_1',
+        type: 'interactive_map',
+        title: 'Interactive Map',
+        props: {
+          center: lookup.center,
+          zoom: 14,
+          markers: lookup.places.map((p) => ({
+            id: p.id,
+            label: p.name,
+            lat: p.lat,
+            lng: p.lng,
+          })),
+        },
+      },
+      {
+        id: 'blk_places_1',
+        type: 'place_grid',
+        title: `Matched Places (${lookup.places.length})`,
+        props: {
+          items: lookup.places.map((p) => ({
+            id: p.id,
+            name: p.name,
+            address: p.address,
+            photo_url: p.photo_url,
+            rating: p.rating,
+            review_count: p.review_count,
+            phone: p.phone,
+            source_label: p.source_label,
+          })),
+        },
+      },
+    ],
+  };
 }
 
 function buildDemoSchema(prompt: string, skin: AdaptiveSkin): ChameleonUISchemaType {
@@ -697,7 +751,10 @@ export async function runAgentTurn(
     if (peerDiscovery) {
       rawSchema = buildPeerSummarySchema(cleanPrompt, peerDiscovery);
     } else if (config.provider === 'demo') {
-      rawSchema = buildDemoSchema(cleanPrompt, skin);
+      rawSchema =
+        skin === 'explore'
+          ? await buildDemoExploreSchema(cleanPrompt)
+          : buildDemoSchema(cleanPrompt, skin);
     } else {
       const byokResult = await invokeByokProvider(cleanPrompt, config);
       rawSchema = byokResult.schema;
