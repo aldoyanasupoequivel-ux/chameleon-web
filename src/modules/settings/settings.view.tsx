@@ -5,6 +5,7 @@ import type { ThemePreference } from '../../core/theme.service.ts';
 import {
   clearSessionCredentials,
   getActiveRuntimeConfig,
+  isRuntimeConfigPersisted,
   PROVIDER_CATALOG,
   saveRuntimeConfig,
 } from '../agent-runtime/agent-runtime.service.ts';
@@ -40,6 +41,9 @@ export function SettingsView({
   const [provider, setProvider] = useState<LlmProviderId>(initial.provider);
   const [model, setModel] = useState(initial.model);
   const [apiKey, setApiKey] = useState(initial.apiKey);
+  const [rememberKey, setRememberKey] = useState<boolean>(() =>
+    initial.apiKey ? isRuntimeConfigPersisted() : true,
+  );
   const [mapsKey, setMapsKey] = useState(() => getGoogleMapsByokKey());
   const [showKey, setShowKey] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -59,9 +63,9 @@ export function SettingsView({
 
   const handleSave = (event: FormEvent) => {
     event.preventDefault();
-    saveRuntimeConfig({ provider, model, apiKey });
+    saveRuntimeConfig({ provider, model, apiKey }, rememberKey);
     saveGoogleMapsByokKey(mapsKey);
-    setStatusMessage(`Saved runtime configuration for ${descriptor.label} in this browser session.`);
+    setStatusMessage(`Saved runtime configuration for ${descriptor.label} in this browser.`);
   };
 
   const handleClear = () => {
@@ -209,7 +213,7 @@ export function SettingsView({
             {descriptor.requiresKey && (
               <div>
                 <label htmlFor="api-key-input" className="mb-1.5 block text-sm font-medium">
-                  API Key (stored in sessionStorage only)
+                  API Key (stored strictly in your browser, never sent to a Chameleon server)
                 </label>
                 <div className="flex gap-2">
                   <input
@@ -240,6 +244,14 @@ export function SettingsView({
                     )}
                   </button>
                 </div>
+                <label className="mt-2.5 flex cursor-pointer items-center gap-2 text-xs" style={{ color: 'var(--text-muted)' }}>
+                  <input
+                    type="checkbox"
+                    checked={rememberKey}
+                    onChange={(e) => setRememberKey(e.target.checked)}
+                  />
+                  Remember API key in this browser across reloads and tabs
+                </label>
               </div>
             )}
           </div>

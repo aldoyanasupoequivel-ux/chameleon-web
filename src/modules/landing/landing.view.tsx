@@ -17,8 +17,10 @@ import { ChameleonMascot } from '../../assets/ChameleonMascot.tsx';
 import { isAppError } from '../../core/errors.ts';
 import {
   getActiveRuntimeConfig,
+  PROVIDER_CATALOG,
   saveRuntimeConfig,
 } from '../agent-runtime/agent-runtime.service.ts';
+import type { LlmProviderId } from '../agent-runtime/agent-runtime.types.ts';
 import { getSessionWithTurns, saveTurnToHistory } from '../history/history.service.ts';
 import {
   generateLiveApp,
@@ -80,6 +82,9 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
   const [peerRequest, setPeerRequest] = useState<PeerConsentRequest | null>(null);
   const peerResolverRef = useRef<((res: PeerConsentResolution) => void) | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [needsApiKey, setNeedsApiKey] = useState(false);
+  const [quickProvider, setQuickProvider] = useState<LlmProviderId>('deepseek');
+  const [quickApiKey, setQuickApiKey] = useState('');
   const [lastSubmittedPrompt, setLastSubmittedPrompt] = useState('');
   const stopSpeechRef = useRef<(() => void) | null>(null);
 
@@ -159,6 +164,7 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
 
     setLastSubmittedPrompt(trimmed);
     setErrorMessage(null);
+    setNeedsApiKey(false);
     setVoiceNotice(null);
     setStreamingHtml('');
     setIsStreaming(true);
@@ -267,6 +273,9 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
         // Non-fatal if IndexedDB is restricted
       }
     } catch (err) {
+      if (isAppError(err) && err.code === 'PROVIDER_AUTH_ERROR') {
+        setNeedsApiKey(true);
+      }
       setErrorMessage(
         isAppError(err) ? err.message : 'Unable to build the requested live interface.',
       );
@@ -309,6 +318,17 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
     });
   };
 
+  const handleQuickConnectSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    const key = quickApiKey.trim();
+    if (!key) return;
+    const desc = PROVIDER_CATALOG.find((p) => p.id === quickProvider) ?? PROVIDER_CATALOG[1];
+    saveRuntimeConfig({ provider: desc.id, model: desc.defaultModel, apiKey: key }, true);
+    setQuickApiKey('');
+    setNeedsApiKey(false);
+    void executePrompt(lastSubmittedPrompt || prompt, 'text');
+  };
+
   const handleReset = () => {
     stopSpeechRef.current?.();
     setIsListening(false);
@@ -319,6 +339,7 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
     setActiveSessionId(null);
     setSearchParams({});
     setErrorMessage(null);
+    setNeedsApiKey(false);
     setVoiceNotice(null);
     onSkinChange('neutral');
   };
@@ -562,39 +583,94 @@ export function LandingView({ onSkinChange }: LandingViewProps) {
           {errorMessage && (
             <div
               role="alert"
-              className="rounded-3xl border p-5"
+              className="rounded-3xl border p-6"
               style={{
-                backgroundColor: 'var(--status-error-bg)',
-                borderColor: 'var(--status-error)',
-                color: 'var(--status-error)',
+                backgroundColor: needsApiKey ? 'var(--surface-card)' : 'var(--status-error-bg)',
+                borderColor: needsApiKey ? 'var(--border-strong)' : 'var(--status-error)',
+                color: needsApiKey ? 'var(--text-main)' : 'var(--status-error)',
+                boxShadow: needsApiKey ? 'var(--shadow-card)' : 'none',
               }}
             >
-              <div className="mb-3 flex items-start gap-3">
-                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+              <div className="mb-4 flex items-start gap-3">
+                {needsApiKey ? (
+                  <KeyRound className="mt-0.5 h-5 w-5 shrink-0" style={{ color: 'var(--brand-primary)' }} aria-hidden="true" />
+                ) : (
+                  <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+                )}
                 <div>
-                  <p className="font-semibold">Unable to build live interface</p>
-                  <p className="text-sm opacity-90">{errorMessage}</p>
+                  <p className="font-semibold">
+                    {needsApiKey
+                      ? 'Connect an AI API key to build this custom app live'
+                      : 'Unable to build live interface'}
+                  </p>
+                  <p className="mt-0.5 text-sm" style={{ color: needsApiKey ? 'var(--text-muted)' : 'inherit' }}>
+                    {errorMessage}
+                  </p>
                 </div>
               </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => void executePrompt(lastSubmittedPrompt || prompt, 'text')}
-                  className="flex min-h-[44px] items-center gap-2 rounded-full border px-4 text-sm font-semibold"
-                  style={{ borderColor: 'var(--status-error)', color: 'var(--status-error)' }}
-                >
-                  <RefreshCw className="h-4 w-4" aria-hidden="true" />
-                  Retry
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void executePrompt(lastSubmittedPrompt || prompt, 'text', true)}
-                  className="flex min-h-[44px] items-center gap-2 rounded-full px-4 text-sm font-semibold"
-                  style={{ backgroundColor: 'var(--brand-primary)', color: 'var(--brand-on-primary)' }}
-                >
-                  Switch to Demo Mode
-                </button>
-              </div>
+
+              {needsApiKey ? (
+                <form onSubmit={handleQuickConnectSubmit} className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={quickProvider}
+                    onChange={(e) => setQuickProvider(e.target.value as LlmProviderId)}
+                    aria-label="Select AI provider"
+                    className="min-h-[44px] rounded-full border px-4 text-sm font-medium"
+                    style={{
+                      borderColor: 'var(--border-strong)',
+                      backgroundColor: 'var(--surface-elevated)',
+                      color: 'var(--text-main)',
+                    }}
+                  >
+                    <option value="deepseek">DeepSeek (deepseek-chat)</option>
+                    <option value="gemini">Google Gemini</option>
+                    <option value="openai">OpenAI</option>
+                    <option value="openrouter">OpenRouter</option>
+                  </select>
+                  <input
+                    type="password"
+                    value={quickApiKey}
+                    onChange={(e) => setQuickApiKey(e.target.value)}
+                    placeholder="Paste your API key (saved locally in your browser)"
+                    aria-label="Paste your API key"
+                    autoComplete="off"
+                    className="min-h-[44px] min-w-[240px] flex-1 rounded-full border px-4 font-mono text-sm"
+                    style={{
+                      borderColor: 'var(--border-strong)',
+                      backgroundColor: 'var(--surface-elevated)',
+                      color: 'var(--text-main)',
+                    }}
+                  />
+                  <button
+                    type="submit"
+                    disabled={!quickApiKey.trim()}
+                    className="min-h-[44px] rounded-full px-5 text-sm font-semibold disabled:opacity-40"
+                    style={{ backgroundColor: 'var(--brand-primary)', color: 'var(--brand-on-primary)' }}
+                  >
+                    Connect &amp; Build Now
+                  </button>
+                </form>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void executePrompt(lastSubmittedPrompt || prompt, 'text')}
+                    className="flex min-h-[44px] items-center gap-2 rounded-full border px-4 text-sm font-semibold"
+                    style={{ borderColor: 'var(--status-error)', color: 'var(--status-error)' }}
+                  >
+                    <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                    Retry
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void executePrompt(lastSubmittedPrompt || prompt, 'text', true)}
+                    className="flex min-h-[44px] items-center gap-2 rounded-full px-4 text-sm font-semibold"
+                    style={{ backgroundColor: 'var(--brand-primary)', color: 'var(--brand-on-primary)' }}
+                  >
+                    Switch to Demo Mode
+                  </button>
+                </div>
+              )}
             </div>
           )}
 

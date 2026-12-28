@@ -19,6 +19,7 @@ import type {
 } from './agent-runtime.types.ts';
 
 const SESSION_CONFIG_KEY = 'chameleon_web_runtime_config_v1';
+const PERSISTENT_CONFIG_KEY = 'chameleon_web_runtime_config_persisted_v1';
 const REQUEST_TIMEOUT_MS = 20_000;
 
 export const PROVIDER_CATALOG: ProviderDescriptor[] = [
@@ -146,11 +147,13 @@ const PROCEDURE_TERMS = [
 ];
 
 export function getActiveRuntimeConfig(): RuntimeConfig {
-  if (typeof window === 'undefined' || !window.sessionStorage) {
+  if (typeof window === 'undefined') {
     return { ...DEFAULT_CONFIG };
   }
   try {
-    const raw = window.sessionStorage.getItem(SESSION_CONFIG_KEY);
+    const raw =
+      window.sessionStorage?.getItem(SESSION_CONFIG_KEY) ??
+      window.localStorage?.getItem(PERSISTENT_CONFIG_KEY);
     if (!raw) return { ...DEFAULT_CONFIG };
     const parsed = JSON.parse(raw) as Partial<RuntimeConfig>;
     const validProvider = PROVIDER_CATALOG.find((p) => p.id === parsed.provider);
@@ -161,33 +164,46 @@ export function getActiveRuntimeConfig(): RuntimeConfig {
       apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
     };
   } catch (err) {
-    emitTrace('agent-runtime', 'Failed to read session runtime config; falling back to Demo Mode.', 'warn', {
+    emitTrace('agent-runtime', 'Failed to read runtime config; falling back to Demo Mode.', 'warn', {
       reason: err instanceof Error ? err.message : 'parse_error',
     });
     return { ...DEFAULT_CONFIG };
   }
 }
 
-export function saveRuntimeConfig(config: RuntimeConfig): void {
-  if (typeof window === 'undefined' || !window.sessionStorage) return;
+export function isRuntimeConfigPersisted(): boolean {
+  if (typeof window === 'undefined' || !window.localStorage) return false;
+  return window.localStorage.getItem(PERSISTENT_CONFIG_KEY) !== null;
+}
+
+export function saveRuntimeConfig(config: RuntimeConfig, persistAcrossTabs = true): void {
+  if (typeof window === 'undefined') return;
   const descriptor = PROVIDER_CATALOG.find((p) => p.id === config.provider) ?? PROVIDER_CATALOG[0];
   const sanitized: RuntimeConfig = {
     provider: descriptor.id,
     model: config.model.trim() || descriptor.defaultModel,
     apiKey: descriptor.requiresKey ? config.apiKey.trim() : '',
   };
-  window.sessionStorage.setItem(SESSION_CONFIG_KEY, JSON.stringify(sanitized));
+  const serialized = JSON.stringify(sanitized);
+  window.sessionStorage?.setItem(SESSION_CONFIG_KEY, serialized);
+  if (persistAcrossTabs && descriptor.requiresKey && sanitized.apiKey) {
+    window.localStorage?.setItem(PERSISTENT_CONFIG_KEY, serialized);
+  } else {
+    window.localStorage?.removeItem(PERSISTENT_CONFIG_KEY);
+  }
   emitTrace('agent-runtime', `Runtime provider updated to ${sanitized.provider}.`, 'info', {
     provider: sanitized.provider,
     model: sanitized.model,
     hasKey: sanitized.apiKey.length > 0,
+    persisted: persistAcrossTabs,
   });
 }
 
 export function clearSessionCredentials(): void {
-  if (typeof window === 'undefined' || !window.sessionStorage) return;
-  window.sessionStorage.removeItem(SESSION_CONFIG_KEY);
-  emitTrace('agent-runtime', 'Session BYOK credentials cleared.', 'info');
+  if (typeof window === 'undefined') return;
+  window.sessionStorage?.removeItem(SESSION_CONFIG_KEY);
+  window.localStorage?.removeItem(PERSISTENT_CONFIG_KEY);
+  emitTrace('agent-runtime', 'BYOK credentials cleared from browser storage.', 'info');
 }
 
 export function classifyIntentSkin(prompt: string): AdaptiveSkin {

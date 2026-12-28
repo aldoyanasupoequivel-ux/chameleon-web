@@ -32,6 +32,7 @@ describe('Minimalist Chameleon Landing (HU-04)', () => {
 
     await waitFor(
       () => {
+        expect(screen.getByText(/live & interactive/i)).toBeInTheDocument();
         const iframe = document.querySelector('iframe');
         expect(iframe).toBeInTheDocument();
         expect(iframe?.getAttribute('sandbox')).toBe('allow-scripts allow-downloads allow-forms');

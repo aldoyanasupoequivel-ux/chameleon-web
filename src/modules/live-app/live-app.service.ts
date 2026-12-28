@@ -345,6 +345,18 @@ export async function generateLiveApp(
 
     let rawHtml = '';
     if (config.provider === 'demo') {
+      const isSupportedDemoTopic =
+        skin === 'emergency' ||
+        skin === 'procedure' ||
+        (skin === 'explore' && livePlaces.length > 0) ||
+        /\b(pomodoro|timer|temporizador|focus|concentraci[oó]n)\b/i.test(cleanPrompt);
+
+      if (!isSupportedDemoTopic) {
+        throw new AppError(
+          'PROVIDER_AUTH_ERROR',
+          `Connect your DeepSeek, Gemini, OpenAI, or OpenRouter API key to build a live interactive app for "${cleanPrompt}".`,
+        );
+      }
       rawHtml = buildDemoLiveAppHtml(cleanPrompt, skin, livePlaces);
       await simulateProgressiveStream(rawHtml, callbacks.onChunk);
     } else if (config.provider === 'webllm') {
