@@ -1,10 +1,12 @@
 import { AppError, toAppError } from '../../core/errors.ts';
 import { emitTrace } from '../../core/trace-bus.ts';
 import {
-  parseChameleonSchema,
+  parseChameleonSchemaResilient,
   type AdaptiveSkin,
   type ChameleonUISchemaType,
+  type RejectedBlockInfo,
 } from '../ui-composer/ui-schema.service.ts';
+import type { PeerDiscoveryResult } from '../peer-network/peer-network.types.ts';
 import type {
   AgentTraceStep,
   LlmProviderId,
@@ -511,7 +513,7 @@ function mapProviderHttpError(status: number, provider: LlmProviderId): AppError
 async function invokeByokProvider(
   prompt: string,
   config: RuntimeConfig,
-): Promise<ChameleonUISchemaType> {
+): Promise<{ schema: ChameleonUISchemaType; rejectedBlocks: RejectedBlockInfo[] }> {
   if (config.provider === 'webllm') {
     const hasWebGpu = typeof navigator !== 'undefined' && 'gpu' in navigator;
     throw new AppError(
@@ -590,7 +592,7 @@ async function invokeByokProvider(
     );
   }
 
-  const validation = parseChameleonSchema(parsedJson);
+  const validation = parseChameleonSchemaResilient(parsedJson);
   if (!validation.success || !validation.data) {
     emitTrace('ui_composer_agent', 'Rejected invalid BYOK ChameleonUISchema payload.', 'error', {
       issues: validation.errors.join(' | '),
@@ -601,13 +603,63 @@ async function invokeByokProvider(
       validation.errors,
     );
   }
-  return validation.data;
+  if (validation.rejectedBlocks.length > 0) {
+    emitTrace(
+      'ui_composer_agent',
+      `Filtered ${validation.rejectedBlocks.length} unsafe/malformed block(s) from BYOK payload.`,
+      'warn',
+      { rejectedIds: validation.rejectedBlocks.map((b) => b.id).join(', ') },
+    );
+  }
+  return { schema: validation.data, rejectedBlocks: validation.rejectedBlocks };
+}
+
+function buildPeerSummarySchema(
+  prompt: string,
+  peer: PeerDiscoveryResult,
+): ChameleonUISchemaType {
+  const networkPoints = peer.manifest.networks.map(
+    (net) =>
+      `Network "${net.name}" (front_man: ${net.front_man}) — ${net.description || 'Published WWAW network'}`,
+  );
+
+  return {
+    schema_version: '1.0',
+    session_title: `Peer Site: ${peer.manifest.site_name || peer.origin}`,
+    skin: 'explore',
+    mascot_state: 'ready',
+    sources: [
+      {
+        name: peer.manifest.site_name || peer.origin,
+        mode: 'peer',
+        attribution: `Discovered with explicit visitor consent from ${peer.manifestUrl}`,
+      },
+    ],
+    blocks: [
+      {
+        id: 'blk_peer_summary',
+        type: 'summary_card',
+        title: `Connected WWAW Peer: ${peer.manifest.site_name || peer.origin}`,
+        props: {
+          headline:
+            peer.manifest.description ||
+            `Discovered ${peer.manifest.networks.length} agent network(s) for: "${prompt.slice(0, 80)}"`,
+          points:
+            networkPoints.length > 0
+              ? networkPoints
+              : ['Peer manifest loaded with zero published networks.'],
+          disclaimer: 'Fetched over CORS with credentials omitted. No BYOK keys were shared.',
+        },
+      },
+    ],
+  };
 }
 
 export async function runAgentTurn(
   prompt: string,
   inputMode: 'text' | 'voice' = 'text',
   overrideConfig?: RuntimeConfig,
+  peerDiscovery?: PeerDiscoveryResult | null,
 ): Promise<RuntimeTurnResult> {
   const cleanPrompt = prompt.trim();
   if (!cleanPrompt) {
@@ -620,7 +672,7 @@ export async function runAgentTurn(
 
   try {
     const frontStart = performance.now();
-    const skin = classifyIntentSkin(cleanPrompt);
+    const skin = peerDiscovery ? 'explore' : classifyIntentSkin(cleanPrompt);
     const frontMs = Math.max(1, Math.round(performance.now() - frontStart));
     steps.push({
       agent: 'chameleon_orchestrator',
@@ -633,25 +685,39 @@ export async function runAgentTurn(
       provider: config.provider,
     });
 
-    const specialist = skin === 'explore' ? 'places_agent' : 'action_agent';
+    const specialist = peerDiscovery
+      ? 'peer_resolver'
+      : skin === 'explore'
+        ? 'places_agent'
+        : 'action_agent';
     const specStart = performance.now();
-    const rawSchema =
-      config.provider === 'demo'
-        ? buildDemoSchema(cleanPrompt, skin)
-        : await invokeByokProvider(cleanPrompt, config);
+    let rawSchema: ChameleonUISchemaType;
+    let rejectedBlocks: RejectedBlockInfo[] = [];
+
+    if (peerDiscovery) {
+      rawSchema = buildPeerSummarySchema(cleanPrompt, peerDiscovery);
+    } else if (config.provider === 'demo') {
+      rawSchema = buildDemoSchema(cleanPrompt, skin);
+    } else {
+      const byokResult = await invokeByokProvider(cleanPrompt, config);
+      rawSchema = byokResult.schema;
+      rejectedBlocks = byokResult.rejectedBlocks;
+    }
+
     const specMs = Math.max(1, Math.round(performance.now() - specStart));
     steps.push({
       agent: specialist,
       role: 'specialist',
       durationMs: specMs,
-      summary:
-        config.provider === 'demo'
+      summary: peerDiscovery
+        ? `Integrated manifest from peer ${peerDiscovery.origin}.`
+        : config.provider === 'demo'
           ? 'Composed structured blocks via zero-key Demo Mode.'
           : `Received structured payload from ${config.provider} (${config.model}).`,
     });
 
     const compStart = performance.now();
-    const validated = parseChameleonSchema(rawSchema);
+    const validated = parseChameleonSchemaResilient(rawSchema);
     const compMs = Math.max(1, Math.round(performance.now() - compStart));
     if (!validated.success || !validated.data) {
       throw new AppError(
@@ -660,6 +726,7 @@ export async function runAgentTurn(
         validated.errors,
       );
     }
+    const allRejected = [...rejectedBlocks, ...validated.rejectedBlocks];
 
     steps.push({
       agent: 'ui_composer_agent',
@@ -684,6 +751,7 @@ export async function runAgentTurn(
       providerUsed: config.provider,
       totalDurationMs,
       steps,
+      rejectedBlocks: allRejected,
     };
   } catch (err) {
     const appError = toAppError(err);

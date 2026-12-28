@@ -2,6 +2,13 @@ import { useEffect, useState } from 'react';
 import { BrowserRouter, NavLink, Route, Routes } from 'react-router-dom';
 import { Moon, Sun } from 'lucide-react';
 import { ChameleonMascot } from '../assets/ChameleonMascot.tsx';
+import {
+  getStoredThemePreference,
+  resolveTheme,
+  saveThemePreference,
+  type ResolvedTheme,
+  type ThemePreference,
+} from '../core/theme.service.ts';
 import { HistoryView } from '../modules/history/history.view.tsx';
 import { InspectorView } from '../modules/inspector/inspector.view.tsx';
 import { LandingView } from '../modules/landing/landing.view.tsx';
@@ -15,19 +22,31 @@ const NAV_LINKS = [
 ];
 
 export function AppRouterView() {
-  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [themePref, setThemePref] = useState<ThemePreference>(() => getStoredThemePreference());
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() => resolveTheme(themePref));
   const [skin, setSkin] = useState<AdaptiveSkin>('neutral');
 
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
-  }, [theme]);
+    saveThemePreference(themePref);
+    setResolvedTheme(resolveTheme(themePref));
+
+    if (themePref !== 'system' || typeof window === 'undefined' || !window.matchMedia) return;
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = () => setResolvedTheme(media.matches ? 'dark' : 'light');
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
+  }, [themePref]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', resolvedTheme);
+  }, [resolvedTheme]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-skin', skin);
   }, [skin]);
 
   const toggleTheme = () => {
-    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
+    setThemePref(resolvedTheme === 'light' ? 'dark' : 'light');
   };
 
   return (
@@ -73,14 +92,14 @@ export function AppRouterView() {
               <button
                 type="button"
                 onClick={toggleTheme}
-                aria-label={theme === 'light' ? 'Enable dark theme' : 'Enable light theme'}
+                aria-label={resolvedTheme === 'light' ? 'Enable dark theme' : 'Enable light theme'}
                 className="flex h-11 w-11 items-center justify-center rounded-full transition-opacity hover:opacity-80"
                 style={{
                   backgroundColor: 'var(--surface-elevated)',
                   color: 'var(--text-main)',
                 }}
               >
-                {theme === 'light' ? (
+                {resolvedTheme === 'light' ? (
                   <Moon className="h-4 w-4" aria-hidden="true" />
                 ) : (
                   <Sun className="h-4 w-4" aria-hidden="true" />
@@ -105,7 +124,15 @@ export function AppRouterView() {
           <Routes>
             <Route path="/" element={<LandingView onSkinChange={setSkin} />} />
             <Route path="/history" element={<HistoryView />} />
-            <Route path="/settings" element={<SettingsView theme={theme} onToggleTheme={toggleTheme} />} />
+            <Route
+              path="/settings"
+              element={
+                <SettingsView
+                  themePreference={themePref}
+                  onThemePreferenceChange={setThemePref}
+                />
+              }
+            />
             <Route path="/inspector" element={<InspectorView />} />
           </Routes>
         </main>

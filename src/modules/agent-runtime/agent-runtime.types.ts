@@ -1,4 +1,8 @@
-import type { AdaptiveSkin, ChameleonUISchemaType } from '../ui-composer/ui-schema.service.ts';
+import type {
+  AdaptiveSkin,
+  ChameleonUISchemaType,
+  RejectedBlockInfo,
+} from '../ui-composer/ui-schema.service.ts';
 
 export type LlmProviderId = 'demo' | 'webllm' | 'openai' | 'gemini' | 'openrouter';
 
@@ -29,6 +33,7 @@ export interface RuntimeTurnResult {
   providerUsed: LlmProviderId;
   totalDurationMs: number;
   steps: AgentTraceStep[];
+  rejectedBlocks?: RejectedBlockInfo[];
 }
 
 export interface WWAWManifest {
